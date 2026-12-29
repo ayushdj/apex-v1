@@ -101,14 +101,23 @@ https://developer.apple.com/app-store/review/guidelines/
 In V1, every merge to `main` goes straight to production. V2 separates publishing a
 version from releasing it, so releases can follow a schedule, such as every quarter.
 
-1. **Publish, on every merge to `main`.** GitHub Actions runs the tests, builds the
-   Docker image, gives it a version number such as 1.4.0 and stores it in Amazon ECR,
-   which is AWS's version of Artifactory. Production doesn't change.
-2. **Release, when you choose.** In GitHub, start the Release workflow by hand and enter
-   a version. GitHub signs in to AWS with its limited role and tells the EC2 machine,
-   through AWS Systems Manager, to run exactly that image. No script to run on the
-   machine and no SSH.
-3. **Go back** by releasing the previous version the same way.
+**Publish, on every merge**
+1. You merge a change into `main`.
+2. GitHub Actions runs all the tests.
+3. If they pass, it builds a Docker image and gives it a version number, such as 1.4.0.
+4. The image is stored in Amazon ECR, which is AWS's version of Artifactory. Production
+   doesn't change.
+
+**Release, when you choose**
+
+5. In GitHub, you start the Release workflow by hand and enter the version you want.
+6. GitHub signs in to AWS with its limited role and uses AWS Systems Manager to tell the
+   EC2 machine to switch to that version. There is no SSH and no script to run on it.
+7. Kubernetes pulls exactly that image from ECR and replaces the pods one at a time: it
+   starts a new one, waits until it's healthy, removes an old one, then repeats.
+8. If the new pods don't become healthy, the old ones keep running and GitHub marks the
+   release as failed.
+9. To go back, you run the same workflow with the previous version number.
 
 GitHub keeps a record of who released which version and when.
 
