@@ -67,14 +67,58 @@ launch is part of V2, and its steps carry on from these numbers.
      the secrets. The steps are in README.md, under "Put the server online".
 
 ## V2
-- Trusted sources in MongoDB, an import job, Atlas Vector Search and a
-  `search_guidelines` tool
+- Trusted sources the coach can look things up in (RAG). See below.
 - Adjusting the plan based on what was actually done
 - Syncing health data, such as Apple Watch workouts
 - Automatic weekly plans: a weekly job drafts next week from the check marks and
   health data. The user still approves it before it becomes active.
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
+
+### Trusted sources (RAG)
+Today the coach answers from the AI model's own knowledge and cites nothing. In V2 it
+gets a fourth tool, `search_guidelines`, which looks things up in sources we chose. The
+coach can then base its advice on them and say where it came from.
+
+**Adding sources, when they change**
+1. You approve each source: its title, publisher, date, link and license.
+2. An import job splits it into short passages and turns each one into numbers that stand
+   for its meaning (an embedding).
+3. The passages are saved in MongoDB, with a vector index in Atlas Vector Search.
+
+**When someone chats**
+
+4. The model calls `search_guidelines` with a question, such as "strength training for
+   beginners over 50".
+5. The server finds the few closest passages and gives them to the model with their source.
+6. The coach answers from them, and the app shows the source with a link. If nothing fits,
+   the coach says so and never makes up a source.
+
+**What goes in:** published guidelines on activity, strength, recovery, and pain or injury
+warning signs. Start with a few good ones, such as the US Physical Activity Guidelines.
+
+**What doesn't:** a person's own plans and check marks. The server can already find those
+exactly by person and date, so they need no meaning-based search.
+
+**Choices**
+- **Search:** Atlas Vector Search, in the database we already have. No second database
+  and nothing extra on the EC2 machine. The free tier allows 3 search indexes, and we
+  need one.
+- **Embeddings:** from an outside service, such as OpenRouter or Atlas itself. The search
+  text goes there, so it must not hold personal details, and the privacy policy must name
+  any new service.
+- **No LangChain:** this is one more tool in the loop we have.
+
+**Watch out for**
+- **Licenses:** being free to read doesn't make a source free to use in a paid app. WHO
+  publications, for example, are licensed for non-commercial use. Check each source,
+  including the US guidelines, before importing it.
+- **Safety:** the sources support the pain and health rules and never replace them.
+- **Testing:** write about 20 real questions with the passage each should find, and check
+  that answers match their sources before turning this on.
+
+To decide: the first sources, and who reviews them, ideally a qualified trainer or
+physiotherapist.
 
 ### Free and paid
 The basic coach is free. A subscription pays for coaching that keeps adapting.
