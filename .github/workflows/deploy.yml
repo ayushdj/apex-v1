@@ -1,0 +1,107 @@
+# Runs every test on each pull request and each change to main. When main passes, the
+# server is built as a Docker image and started on Kubernetes in AWS. See README.md.
+name: Test and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # a button in GitHub, for example after changing a secret
+
+permissions:
+  contents: read
+
+jobs:
+  test-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - run: npm run check && npm test
+        working-directory: mobile
+
+  test-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: bash scripts/install.sh
+      - run: bash ../scripts/with-temp-db.sh .venv/bin/python -m pytest
+        working-directory: backend
+
+  deploy:
+    needs: [test-app, test-server]
+    # Skipped until the AWS_ROLE variable is added in GitHub.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: # one at a time, and never stopped halfway
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # proves to AWS which repository this is, so no key is stored
+    env:
+      GOOGLE_CLIENT_IDS: ${{ vars.GOOGLE_CLIENT_IDS }}
+      CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+      DOMAIN: ${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Find the machine and prepare its files
+        run: |
+          output() {
+            aws cloudformation describe-stacks --stack-name apex --output text \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue"
+          }
+          echo "MACHINE=$(output Machine)" >> "$GITHUB_ENV"
+          IMAGE="$(output Images):$GITHUB_SHA"
+          export IMAGE
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          python3 deploy/aws/render.py > apex.yaml
+
+      - name: Build the Docker image
+        run: |
+          # Running the same version again uses the image that is already there.
+          if ! aws ecr describe-images --repository-name apex-server --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE%%/*}"
+            docker build -t "$IMAGE" backend
+            docker push "$IMAGE"
+          fi
+
+      - name: Start it on Kubernetes
+        run: |
+          python3 - <<'END' > command.json
+          import base64, gzip, json, os
+          manifest = base64.b64encode(gzip.compress(open("apex.yaml", "rb").read())).decode()
+          print(json.dumps({
+              "DocumentName": "apex-deploy",
+              "InstanceIds": [os.environ["MACHINE"]],
+              "Parameters": {"image": [os.environ["IMAGE"]], "manifest": [manifest]},
+          }))
+          END
+          id=$(aws ssm send-command --cli-input-json file://command.json --query Command.CommandId --output text)
+          status=Pending
+          for _ in $(seq 130); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$MACHINE" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Pending | InProgress | Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$MACHINE" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          echo "Result: $status"
+          [ "$status" = Success ]

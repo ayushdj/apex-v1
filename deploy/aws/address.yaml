@@ -1,0 +1,21 @@
+# The public web address. Traefik, which comes with k3s, answers it and gets the
+# https certificate from Let's Encrypt. render.py fills in DOMAIN.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: apex-server
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+spec:
+  rules:
+    - host: DOMAIN
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: apex-server
+                port:
+                  name: http

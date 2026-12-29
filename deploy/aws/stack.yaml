@@ -1,0 +1,331 @@
+# Everything Apex needs in AWS: one EC2 machine that runs Kubernetes (k3s), a place
+# for its Docker images, and permission for GitHub Actions to deploy to it.
+# Create it as a CloudFormation stack named "apex". See README.md.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Apex server on Kubernetes (k3s) on one EC2 machine
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Where to write when the server is down. AWS sends a link to confirm it first.
+    AllowedPattern: ".+@.+"
+  Domain:
+    Type: String
+    Default: ""
+    Description: The server's web address, such as api.example.com. Leave empty until you have one.
+  GitHubSubject:
+    Type: String
+    Description: >-
+      Which repository and branch may deploy, as GitHub names it, such as
+      repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main
+    AllowedPattern: "repo:[^*]+:ref:refs/heads/main"
+  GitHubLoginExists:
+    Type: String
+    Default: "no"
+    AllowedValues: ["yes", "no"]
+    Description: Choose yes only if this AWS account already has GitHub as an identity provider.
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium]
+  Ubuntu:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Leave as it is.
+
+Conditions:
+  AddGitHubLogin: !Equals [!Ref GitHubLoginExists, "no"]
+  # Amazon only reports these checks in this region.
+  WatchAddress: !And
+    - !Not [!Equals [!Ref Domain, ""]]
+    - !Equals [!Ref AWS::Region, us-east-1]
+
+Resources:
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: apex-server
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules": [{"rulePriority": 1, "description": "Keep the last 10",
+          "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+          "action": {"type": "expire"}}]}
+
+  # The machine. It has no SSH port: only web traffic gets in, and deploys and
+  # terminal access go through AWS Systems Manager.
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Apex web traffic
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: Sends visitors to https }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: https }
+
+  MachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: sts:AssumeRole }
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: run-apex
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: "*" }
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !GetAtt Images.Arn
+
+  MachineProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref MachineRole]
+
+  Machine:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Ubuntu
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref MachineProfile
+      SecurityGroupIds: [!GetAtt Firewall.GroupId]
+      CreditSpecification: { CPUCredits: standard } # slows down rather than costing more
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1 # so that pods can't use the machine's AWS permissions
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true }
+      Tags:
+        - { Key: Name, Value: apex }
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          # Runs once, when the machine is created. Its log: /var/log/cloud-init-output.log
+          set -euxo pipefail
+          # AWS gives the machine its fixed address around now, which can cut downloads off.
+          retry() { for _ in $(seq 10); do "$@" && return; sleep 10; done; return 1; }
+          retry snap install aws-cli --classic
+
+          # Traefik comes with k3s. It gets and renews the https certificate.
+          mkdir -p /var/lib/rancher/k3s/server/manifests
+          cat > /var/lib/rancher/k3s/server/manifests/apex-traefik.yaml <<'END'
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChartConfig
+          metadata:
+            name: traefik
+            namespace: kube-system
+          spec:
+            valuesContent: |-
+              persistence:
+                enabled: true
+              additionalArguments:
+                - --entrypoints.web.http.redirections.entrypoint.to=:443
+                - --entrypoints.web.http.redirections.entrypoint.scheme=https
+                - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+                - --certificatesresolvers.letsencrypt.acme.storage=/data/acme.json
+          END
+
+          VERSION=v1.37.4+k3s1
+          retry curl -sfL -m 60 "https://raw.githubusercontent.com/k3s-io/k3s/${VERSION/+/%2B}/install.sh" -o /root/install-k3s.sh
+          export INSTALL_K3S_VERSION=$VERSION
+          retry sh /root/install-k3s.sh server --secrets-encryption --disable metrics-server
+
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref Machine
+
+  # What GitHub Actions runs on the machine for every deploy.
+  Deploy:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: apex-deploy
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Starts a new version of the Apex server
+        parameters:
+          # The patterns also stop anything but an image and a file from getting in.
+          image:
+            type: String
+            allowedPattern: '^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/apex-server:[0-9a-f]{40}$'
+          manifest:
+            type: String
+            description: The Kubernetes files, compressed and in base64
+            allowedPattern: "^[A-Za-z0-9+/=]+$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: "600"
+              runCommand:
+                - |
+                  set -eu
+                  export PATH="$PATH:/usr/local/bin:/snap/bin"
+                  image='{{ image }}'
+                  registry="${image%%/*}"
+                  region=$(echo "$registry" | cut -d. -f4)
+                  umask 077
+                  dir=$(mktemp -d)
+                  trap 'rm -rf "$dir"' EXIT
+                  kube() { k3s kubectl -n apex "$@"; }
+
+                  # Just after the machine is created, Kubernetes may still be starting.
+                  tries=0
+                  until k3s kubectl get --raw /readyz >/dev/null 2>&1; do
+                    tries=$((tries + 1))
+                    [ "$tries" -lt 60 ] || { echo "Kubernetes isn't running."; exit 1; }
+                    sleep 5
+                  done
+
+                  # Secrets go from AWS straight into the cluster, never through GitHub.
+                  for name in MONGODB_URI OPENROUTER_API_KEY; do
+                    aws ssm get-parameter --region "$region" --name "/apex/$name" --with-decryption \
+                      --query Parameter.Value --output text > "$dir/value" ||
+                      { echo "Add /apex/$name in AWS Parameter Store."; exit 1; }
+                    printf %s "$(cat "$dir/value")" > "$dir/$name"
+                  done
+
+                  password=$(aws ecr get-login-password --region "$region")
+                  k3s ctr images pull --user "AWS:$password" "$image" >/dev/null
+
+                  k3s kubectl create namespace apex --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null
+                  kube create secret generic apex-secrets --dry-run=client -o yaml \
+                    --from-file="$dir/MONGODB_URI" --from-file="$dir/OPENROUTER_API_KEY" |
+                    kube apply --server-side --force-conflicts -f -
+                  # Changed secrets restart the server too.
+                  version=$(cat "$dir/MONGODB_URI" "$dir/OPENROUTER_API_KEY" | sha256sum | cut -c1-16)
+                  printf %s '{{ manifest }}' | base64 -d | gunzip |
+                    sed "s/apex-secrets-version: .*/apex-secrets-version: \"$version\"/" > "$dir/apex.yaml"
+                  kube apply -f "$dir/apex.yaml"
+
+                  if ! kube rollout status deployment/apex-server --timeout=180s; then
+                    echo "The new version didn't start. Its log:"
+                    pod=$(kube get pods -l app=apex-server --sort-by=.metadata.creationTimestamp -o name | tail -n 1)
+                    kube logs "$pod" --tail=20 || true
+                    kube rollout undo deployment/apex-server && echo "Went back to the version before." || true
+                    exit 1
+                  fi
+                  k3s crictl rmi --prune >/dev/null 2>&1 || true
+                  echo "Running $image"
+
+  # Lets GitHub Actions sign in to AWS without a stored key, only from this branch.
+  GitHubLogin:
+    Type: AWS::IAM::OIDCProvider
+    Condition: AddGitHubLogin
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - AddGitHubLogin
+                - !Ref GitHubLogin
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: deploy-apex
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: "*" }
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt Images.Arn
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${Deploy}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Machine}
+              - { Effect: Allow, Action: ssm:GetCommandInvocation, Resource: "*" }
+              - { Effect: Allow, Action: cloudformation:DescribeStacks, Resource: !Ref AWS::StackId }
+
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - { Protocol: email, Endpoint: !Ref AlertEmail }
+
+  MachineDown:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The Apex machine is failing its health checks
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref Machine }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  AddressCheck:
+    Type: AWS::Route53::HealthCheck
+    Condition: WatchAddress
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS
+        FullyQualifiedDomainName: !Ref Domain
+        ResourcePath: /health
+        RequestInterval: 30
+        FailureThreshold: 3
+
+  AddressDown:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WatchAddress
+    Properties:
+      AlarmDescription: Apex doesn't answer at its web address
+      Namespace: AWS/Route53
+      MetricName: HealthCheckStatus
+      Dimensions:
+        - { Name: HealthCheckId, Value: !Ref AddressCheck }
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+Outputs:
+  IpAddress:
+    Description: Point your domain here, and allow it in Atlas under Network Access
+    Value: !Ref Address
+  GitHubRole:
+    Description: The AWS_ROLE variable in GitHub
+    Value: !GetAtt GitHubRole.Arn
+  Images:
+    Value: !GetAtt Images.RepositoryUri
+  Machine:
+    Value: !Ref Machine

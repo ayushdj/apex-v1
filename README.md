@@ -28,7 +28,7 @@ After changing `mobile/.env` or `app.config.ts`, delete `mobile/ios` and run
         google.ts             Google's sign-in window
         dates.ts              Days in the user's time zone
         theme.ts              Colors and the heading font
-        pages/                SignIn, Chat and MyPlan
+        pages/                SignIn, Chat, MyPlan and Account
         components/           Shared pieces, such as the week's barbell
       tests/
         app.test.tsx          Uses the whole app the way a person would
@@ -62,14 +62,18 @@ other's data. It fails when a new page isn't covered, so add new ones there.
           connection.py       Connection and uniqueness rules
           plans.py            Includes the approval check
           ...
-        models/             The six data formats, one file each
+        models/             The seven data formats, one file each
           common.py           Shared building blocks
           ...
         api/                The web server, built with FastAPI
           main.py             Starts the server and handles failures
-          chat.py             Sending messages, and the chat history
+          chat.py             Sending messages, the chat history and reports
+          limits.py           Messages per person, and spending per month
+          answering.py        One answer at a time for each person
           plans.py            Saved plans and check marks
-          auth.py             Signing in and out, and GET /me
+          auth.py             Signing in and out
+          account.py          Who is signed in, AI permission, deleting everything
+          privacy.html        The privacy policy, shown at /privacy
           google.py           Checks sign-ins with Google
           dependencies.py     The database, model and user for each request
         chat.py             Terminal chat
@@ -87,7 +91,7 @@ Start the API, then try it in the browser at http://127.0.0.1:8000/docs:
 
     bash scripts/serve.sh
 
-Every request except `/health` and signing in needs a token. To get one:
+Every request except `/health`, `/privacy` and signing in needs a token. To get one:
 
 1. Create a "Web application" client in the
    [Google Cloud console](https://console.cloud.google.com/auth/clients), with the
@@ -103,6 +107,10 @@ Check how the real model behaves, such as not saving when you say "no". Run this
 after changing the model or `prompt.md`:
 
     bash scripts/live-check.sh
+
+Read the answers people reported:
+
+    bash scripts/reports.sh
 
 Set up the real database, once `backend/.env` is filled in:
 
@@ -120,36 +128,67 @@ The package holds no `.env` file, settings or secrets.
     scripts/
       kubernetes-secrets.sh Asks for the two secrets and saves them in the cluster
 
-1. Create a production database user in Atlas that can only read and write the
-   `apex_production` database, and an OpenRouter key with a spending limit. Don't
-   reuse the ones in `backend/.env`. Under Network Access, allow the cluster's
-   outgoing addresses.
-2. Fill in `GOOGLE_CLIENT_IDS` in `deploy/kustomization.yaml`.
-3. Build the package for the cluster's processors and push it to your registry:
+### On AWS, with GitHub Actions
 
-       docker build --platform linux/amd64 -t REGISTRY/apex-server:1 backend
-       docker push REGISTRY/apex-server:1
+Every change merged to `main` is tested, built and started on one EC2 machine that
+runs Kubernetes (k3s). If a test fails, nothing is deployed. If the new version doesn't
+start, the old one keeps running and GitHub marks the run as failed.
 
-   Then put `REGISTRY/apex-server` and the tag in `deploy/kustomization.yaml`.
-4. Check that `kubectl config current-context` names the right cluster. Save the
-   secrets, then start the server:
+    .github/workflows/deploy.yml  Tests, builds the Docker image and deploys it
+    deploy/aws/
+      stack.yaml                  Everything in AWS, created in one go
+      address.yaml                The public https address
+      render.py                   Fills in the image, address and your settings
 
-       bash scripts/kubernetes-secrets.sh
-       kubectl apply -k deploy
-       kubectl -n apex rollout status deployment/apex-server
+Setting it up, once:
 
-For a new version, use a new tag and repeat steps 3 and 4 without the secrets. The
-old version stays up until the new one works. To go back to it, run
-`kubectl -n apex rollout undo deployment/apex-server`.
+1. **Create the stack.** In AWS CloudFormation, in the same region as the Atlas cluster
+   (us-east-1), create a stack named `apex` from `deploy/aws/stack.yaml`. For
+   `GitHubSubject` use
+   `repo:ayushdj@26289946/apex-v1@1515908717:ref:refs/heads/main`. This starts the
+   monthly cost. Confirm the email AWS sends, or alerts won't arrive.
+2. **Prepare the database and AI key.** In Atlas, create a database user that can only
+   read and write `prod`, and under Network Access allow the stack's
+   `IpAddress` output. In OpenRouter, create a new key with a spending limit. Don't
+   reuse the ones in `backend/.env`.
+3. **Save the two secrets.** In AWS Systems Manager > Parameter Store, add
+   `/apex/MONGODB_URI` and `/apex/OPENROUTER_API_KEY`, both of type SecureString.
+   They go from there to the server and never through GitHub.
+4. **Choose the web address.** Point a domain, such as `api.example.com`, at
+   `IpAddress` with an A record. The https certificate is then automatic.
+5. **Add the settings in GitHub**, under Settings > Secrets and variables > Actions >
+   Variables: `DOMAIN`, `GOOGLE_CLIENT_IDS`, `CONTACT_EMAIL`, and last `AWS_ROLE`, which
+   is the stack's `GitHubRole` output. Until `AWS_ROLE` is there, only the tests run.
+6. **Deploy.** In GitHub, under Actions > Test and deploy, press Run workflow. Then open
+   `https://DOMAIN/health`.
+7. Put `https://DOMAIN` in `EXPO_PUBLIC_API_URL` in `mobile/.env` and build the app
+   again. Enter the same domain in the stack's `Domain` to get an email when the address
+   stops answering.
 
-To try it on minikube, run `docker build -t apex-server:1 backend` and
-`minikube image load apex-server:1` in place of step 3, then open
-http://localhost:8080/health after:
+Afterwards:
+
+- After changing a secret, a GitHub variable or the stack, run the workflow again.
+  Changing the stack can replace the machine, and the server is down until that run
+  finishes. No data is lost, because it is all in Atlas.
+- To go back to an older version, revert the change on `main`.
+- For a terminal on the machine, use Connect > Session Manager in EC2. There is no SSH.
+
+### On another cluster
+
+Fill in `GOOGLE_CLIENT_IDS`, `CONTACT_EMAIL` and the image in
+`deploy/kustomization.yaml`, check that `kubectl config current-context` names the right
+cluster, then:
+
+    bash scripts/kubernetes-secrets.sh
+    kubectl apply -k deploy
+    kubectl -n apex rollout status deployment/apex-server
+
+For minikube, first run `docker build -t apex-server:1 backend` and
+`minikube image load apex-server:1`. Then open http://localhost:8080/health after:
 
     kubectl -n apex port-forward service/apex-server 8080:80
 
-Still missing: a public `https://` address, which depends on the cluster and domain.
-Put it in `EXPO_PUBLIC_API_URL` in `mobile/.env`, then build the app again.
+### Package versions
 
 `backend/requirements.lock` holds the exact package versions, so production runs
 what was tested. To update them, run this in `backend`, then run every test:

@@ -17,6 +17,8 @@ spec:
     metadata:
       labels:
         app: apex-server
+      annotations:
+        apex-secrets-version: "" # a deploy to AWS fills this in, so new secrets take effect
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

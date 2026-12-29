@@ -27,18 +27,23 @@ V1 stays as it is. These steps add what Apple requires and what real users need.
 
 1. [x] **Permanent database.** Accounts and plans are kept in Atlas, so they
    survive a restart. The app has its own database user and database, `apex_v1`.
-2. [ ] **Safer coaching.** Save a lift without a weight when the user didn't give
+2. [x] **Safer coaching.** Save a lift without a weight when the user didn't give
    one, and never save a guess as fact. Tell people to see a professional about
    pain or a medical condition.
-3. [ ] **Account and privacy in the app**
+3. [x] **Account and privacy in the app**
    - Delete my account, which removes everything stored about the person
    - Before the first chat, say that messages and fitness details go to an
      outside AI service, and ask permission. It can be withdrawn later.
    - A privacy policy, drafted for you to approve and put online, with a link to it
      and a contact address in the app
-   - A way to report a bad answer
-4. [ ] **Limits.** A daily message limit per person and a monthly spending cap at
-   OpenRouter, because every message costs money.
+   - A way to report a bad answer. `scripts/reports.sh` shows them.
+   - You, before step 7: in `backend/app/api/privacy.html`, fill in who runs Apex and
+     the date, confirm the minimum age (the draft says 18) and remove the draft
+     notice. Choose a contact address for `CONTACT_EMAIL`.
+4. [x] **Limits.** Every message costs money, so there are limits per person
+   (`DAILY_MESSAGES`), for everyone each month (`MONTHLY_BUDGET_USD`), and on the
+   calls, length and time one message can use.
+   You: set a monthly limit on the OpenRouter key too, as a backstop.
 5. [ ] **Server online.** Host it at a secure web address with its own settings,
    database backups and an alert when it fails. Point the app at it.
    - No `.env` file in production. That file is only for running on a Mac.
@@ -48,11 +53,15 @@ V1 stays as it is. These steps add what Apple requires and what real users need.
      a ConfigMap.
    - Production gets its own OpenRouter key with a spending limit, and its own
      database user that can only reach the production database.
-   - Docker packages the server and Kubernetes runs it. The files are ready in
-     `deploy/` and tested on minikube.
+   - Docker packages the server, and Kubernetes (k3s) runs it on one EC2 machine in
+     AWS. GitHub Actions tests and deploys every merge to `main`. The files are ready
+     in `deploy/aws/` and `.github/`, and tested on a local k3s but not yet in AWS.
    - Run one copy until "whose message is being answered" moves from the server's
      memory to the database.
-   - You: choose the cluster and a web address, and approve the cost.
+   - Backups: the free Atlas tier for now, which has none. Before step 10, move to
+     Atlas Flex, which has daily ones ($8 to $30 a month).
+   - You: create the AWS stack, which starts its cost, choose a web address and add
+     the secrets. The steps are in README.md, under "Put the server online".
 6. [ ] **Sign in with Apple.** Apple requires a private option next to Google.
    Deleting an account must also cancel its Apple sign-in.
    You: join the Apple Developer Program ($99 a year). Start early, since approval
