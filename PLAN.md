@@ -21,6 +21,50 @@ and the plan is saved only after you say yes. You then tick off each exercise.
 5. [x] App pages, with endpoints for the plan, check marks and chat history
 6. [x] Tests, including that users can't see each other's data
 
+## Launch on the App Store (approved December 28, 2026)
+V1 stays as it is. These steps add what Apple requires and what real users need.
+"You" marks what only Ayush can do.
+
+1. [ ] **Permanent database.** Fix the Atlas login, so that accounts and plans
+   survive a restart. You: reset the database password in Atlas.
+2. [ ] **Safer coaching.** Save a lift without a weight when the user didn't give
+   one, and never save a guess as fact. Tell people to see a professional about
+   pain or a medical condition.
+3. [ ] **Account and privacy in the app**
+   - Delete my account, which removes everything stored about the person
+   - Before the first chat, say that messages and fitness details go to an
+     outside AI service, and ask permission. It can be withdrawn later.
+   - A privacy policy, drafted for you to approve and put online, with a link to it
+     and a contact address in the app
+   - A way to report a bad answer
+4. [ ] **Limits.** A daily message limit per person and a monthly spending cap at
+   OpenRouter, because every message costs money.
+5. [ ] **Server online.** Host it at a secure web address with its own settings,
+   database backups and an alert when it fails. Point the app at it.
+   You: choose the host and approve the cost.
+6. [ ] **Sign in with Apple.** Apple requires a private option next to Google.
+   Deleting an account must also cancel its Apple sign-in.
+   You: join the Apple Developer Program ($99 a year). Start early, since approval
+   can take time.
+7. [ ] **Google sign-in for everyone.** You: publish the consent screen in Google
+   Cloud, which needs the privacy policy link.
+8. [ ] **Real iPhone, then TestFlight.** Test on your phone, then with a few
+   friends for at least one full training week, and fix what they find.
+9. [ ] **App Store page.** Name, description, screenshots, privacy answers, age
+   rating, and a demo account for Apple's reviewers.
+   You: approve the text and the privacy policy.
+10. [ ] **Submit.** Keep the server running during the review. You: press Submit.
+
+To decide:
+- **Name:** check that "Apex" is available before step 6. The bundle ID
+  `com.ayushdj.apex` can't change once the app is on the App Store.
+- **Price:** free at first is simplest. Charging means adding Apple's in-app
+  purchases.
+- **Minimum age**, which affects the age rating and the privacy policy.
+
+Apple's rules were checked on December 28, 2026. Check them again before step 9:
+https://developer.apple.com/app-store/review/guidelines/
+
 ## V2
 - Trusted sources in MongoDB, an import job, Atlas Vector Search and a
   `search_guidelines` tool
@@ -30,9 +74,6 @@ and the plan is saved only after you say yes. You then tick off each exercise.
   health data. The user still approves it before it becomes active.
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
-
-## Later
-- Sign in with Apple
 
 ## Decisions
 - **Model:** OpenRouter, starting with `qwen/qwen4-35b-a3b`. Step 2 was tested on
