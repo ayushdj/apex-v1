@@ -1,9 +1,13 @@
 """The agent loop, with a scripted stand-in for the model."""
 
+import asyncio
 import json
 from datetime import date, timedelta
 
+import pytest
+
 from app import database
+from app.agent import ModelError, loop
 from app.agent.loop import MAX_MODEL_CALLS, respond
 from app.agent.tools import TOOLS
 from tests.sample import as_draft, week
@@ -165,12 +169,88 @@ async def test_profile_is_remembered_and_null_erases_nothing(db):
     assert "vegetarian" in script.seen[0][0][0]["content"]
 
 
+async def test_a_weight_the_user_never_gave_is_not_saved(db):
+    def lifts(*weights):
+        names = ["Squat", "Bench press"]
+        return {
+            "currentLifts": [
+                {"exercise": n} | ({"weight": {"value": w, "unit": "kg"}} if w else {})
+                for n, w in zip(names, weights)
+            ]
+        }
+
+    async def weights():
+        profile = await database.get_profile(db, ME)
+        return [x.weight and x.weight.value for x in profile.current_lifts]
+
+    _, script = await talk(
+        db,
+        "I squat and bench, from 7-9pm",
+        ask_tool("update_profile", lifts(60, 40)),
+        ask_tool("update_profile", lifts(None, None)),
+        say("How much do you lift?"),
+    )
+    assert "never gave" in script.result(1)["error"]
+    assert script.result(1)["problems"] == ["Squat", "Bench press"]
+    assert script.result() == {"ok": True} and await weights() == [None, None]
+
+    await talk(db, "Squat is 62.5kg", ask_tool("update_profile", lifts(62.5, None)), say("OK"))
+    assert await weights() == [62.5, None]
+    # A weight that was saved before can be sent again, long after it was said.
+    await db.messages.delete_many({})
+    _, script = await talk(db, "Hi", ask_tool("update_profile", lifts(62.5, 40)), say("OK"))
+    assert script.result()["problems"] == ["Bench press"]
+
+
+async def test_planned_weights_are_estimates_unless_the_user_gave_one(db):
+    plan = as_draft(week(start=MONDAY, squat_weight=40))
+    plan["days"][0]["sessions"][0]["exercises"][0]["weight"]["isEstimate"] = False
+
+    async def is_estimate(text, *first):
+        reply, _ = await talk(db, text, *first, ask_tool("propose_plan", plan), say("Save?"))
+        plan["days"][0]["sessions"][0]["minutes"] += 5  # so the next draft differs
+        return reply.draft.days[0].sessions[0].exercises[0].weight.is_estimate
+
+    assert await is_estimate("Plan my week") is True
+    lift = {"exercise": "Dumbbell row", "weight": {"value": 30, "unit": "lb"}}
+    remember = ask_tool("update_profile", {"currentLifts": [lift]})
+    assert await is_estimate("I row 30 lb", remember) is True  # a different lift
+    lift["exercise"] = "Back squat"
+    remember = ask_tool("update_profile", {"currentLifts": [lift]})
+    assert await is_estimate("I squat 30 lb", remember) is False
+    await db.profiles.delete_many({})
+    assert await is_estimate("Use 40 lb") is False
+
+
 async def test_history_is_sent_but_only_the_users_own(db):
     await talk(db, "I dance", say("Which days?"))
     await talk(db, "secret", say("ok"), user="user_2")
     _, script = await talk(db, "Tuesdays", say("Great."))
     sent = [m["content"] for m in script.seen[0][0][1:]]
     assert sent == ["I dance", "Which days?", "Tuesdays"]
+
+
+async def test_what_the_ai_costs_is_added_up(db):
+    plan = as_draft(week(start=MONDAY))
+    await talk(db, "Hi", ask_tool("propose_plan", plan) | {"cost": 0.25}, say("OK") | {"cost": 0.5})
+    await talk(db, "Hi", say("Free"), user="user_2")
+    assert await database.spent_this_month(db) == 0.75
+    [doc] = [d async for d in db.spending.find()]
+    assert doc["calls"] == 3 and "user" not in str(doc)
+
+
+async def test_a_message_that_takes_too_long_is_given_up(db, monkeypatch):
+    monkeypatch.setattr(loop, "MAX_SECONDS", 0.5)
+    first = [ask_tool("propose_plan", as_draft(week(start=MONDAY)))]
+
+    async def stuck(*_):
+        return first.pop() if first else await asyncio.sleep(30)
+
+    reply = await respond(db, ME, "Plan", "UTC", stuck)
+    assert reply.draft and reply.text.startswith("Here's a draft")  # what was done is kept
+    with pytest.raises(ModelError, match="no answer after"):
+        await respond(db, ME, "Hello?", "UTC", stuck)
+    assert (await database.recent_messages(db, ME, 1))[0].text == reply.text  # can be sent again
 
 
 async def test_stops_when_the_model_keeps_calling_tools(db):

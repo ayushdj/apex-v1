@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, signIn } from '../api';
+import { ApiError, privacyPolicy, signIn } from '../api';
+import { Link } from '../components/Link';
 import { askGoogle } from '../google';
 import { colors, display, plateColor } from '../theme';
 
@@ -67,6 +68,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (token: string) => Promise<
             {error}
           </Text>
         )}
+        <Link title="Privacy policy" to={privacyPolicy} />
       </View>
     </SafeAreaView>
   );

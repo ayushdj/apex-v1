@@ -4,7 +4,23 @@ from uuid import uuid4
 import pytest
 from pymongo import AsyncMongoClient
 
+from app import config
 from app.database import ensure_indexes
+
+SETTINGS = {
+    "CONTACT_EMAIL": "help@example.com",
+    "DAILY_MESSAGES": "30",
+    "MONTHLY_BUDGET_USD": "30",
+    "SIGN_IN_DAYS": "30",
+}
+
+
+@pytest.fixture(autouse=True)
+def settings_for_tests(monkeypatch):
+    """The same everywhere, whatever is in backend/.env."""
+    monkeypatch.setattr(config, "_load", lambda: None)
+    for name, value in SETTINGS.items():
+        monkeypatch.setenv(name, value)
 
 
 @pytest.fixture

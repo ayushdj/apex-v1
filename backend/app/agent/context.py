@@ -10,6 +10,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from .. import database
 from ..models import WEEKDAYS, Plan
 
+HISTORY = 30  # messages the model sees
 PROMPT = (Path(__file__).parent / "prompt.md").read_text()
 
 
@@ -49,7 +50,7 @@ async def instructions(db: AsyncDatabase, user_id: str, timezone: str) -> str:
             "## Right now",
             f"- Today is {today:%A} {today}.",
             f"- This week starts {monday}. Next week starts {next_monday}.",
-            f"- Profile (empty means unknown): {json.dumps(facts)}",
+            f"- Profile (empty or null means unknown): {json.dumps(facts)}",
             f"- Saved plan for this week: "
             f"{describe(await database.get_active_plan(db, user_id, monday))}",
             f"- Saved plan for next week: "

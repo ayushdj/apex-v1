@@ -2,9 +2,15 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { colors } from '../theme';
 
-type Props = { title: string; onPress: () => void; quiet?: boolean; disabled?: boolean };
+type Props = {
+  title: string;
+  onPress: () => void;
+  quiet?: boolean;
+  danger?: boolean; // for what can't be undone
+  disabled?: boolean;
+};
 
-export function Button({ title, onPress, quiet, disabled }: Props) {
+export function Button({ title, onPress, quiet, danger, disabled }: Props) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -12,11 +18,11 @@ export function Button({ title, onPress, quiet, disabled }: Props) {
       onPress={onPress}
       style={({ pressed }) => [
         s.button,
-        quiet && s.quiet,
+        (quiet || danger) && s.quiet,
         (pressed || disabled) && { opacity: 0.5 },
       ]}
     >
-      <Text style={[s.text, quiet && { color: colors.ink }]}>{title}</Text>
+      <Text style={[s.text, quiet && { color: colors.ink }, danger && { color: colors.red }]}>{title}</Text>
     </Pressable>
   );
 }

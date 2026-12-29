@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks how the real model behaves, using a temporary database.
-# Usage: bash scripts/live-check.sh [all|replies|planning]
+# Usage: bash scripts/live-check.sh [all|replies|planning|health|lifts]
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
 bash ../scripts/install.sh

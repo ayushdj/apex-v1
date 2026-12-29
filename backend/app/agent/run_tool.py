@@ -1,6 +1,7 @@
 """Runs the tools the model asks for."""
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9,9 +10,17 @@ from pydantic import ValidationError
 from pymongo.asynchronous.database import AsyncDatabase
 
 from .. import database
-from ..models import WEEKDAYS, Plan, PlanDay, ProfileFields, WeekDraft, WeekPlan
+from ..models import (
+    WEEKDAYS,
+    Plan,
+    PlanDay,
+    Profile,
+    ProfileFields,
+    WeekDraft,
+    WeekPlan,
+)
 from .checks import find_problems, find_surprises
-from .context import without_ids
+from .context import HISTORY, without_ids
 
 
 @dataclass
@@ -19,6 +28,43 @@ class Reply:
     text: str
     draft: Plan | None = None  # a new draft, to show with the text
     saved: Plan | None = None  # a plan that was saved this turn
+
+
+async def _numbers_given(db: AsyncDatabase, user_id: str) -> set[float]:
+    """Every number in the user's recent messages."""
+    recent = await database.recent_messages(db, user_id, HISTORY)
+    said = " ".join(m.text for m in recent if m.role == "user")
+    return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", said)}
+
+
+def _guessed_lifts(
+    fields: ProfileFields, profile: Profile | None, given: set[float]
+) -> list[str]:
+    """Lifts whose weight the user never gave. Models make these up."""
+    known = profile.current_lifts if profile else []
+    return [
+        x.exercise
+        for x in fields.current_lifts
+        if x.weight and x.weight.value not in given and x not in known
+    ]
+
+
+EQUIPMENT = {"barbell", "dumbbell", "cable", "machine", "kettlebell"}
+
+
+def _mark_estimates(week: WeekPlan, profile: Profile, given: set[float]) -> None:
+    """A weight is an estimate unless it is based on something the user told us."""
+    known = {
+        word
+        for x in profile.current_lifts
+        if x.weight
+        for word in x.exercise.lower().split()
+    } - EQUIPMENT
+    for day in week.days:
+        for session in day.sessions:
+            for e in session.exercises:
+                if e.weight and not known & set(e.name.lower().split()):
+                    e.weight.is_estimate |= e.weight.value not in given
 
 
 def _outline(week: WeekPlan) -> dict:
@@ -65,22 +111,34 @@ async def run_tool(
 
         if name == "update_profile":
             # Models often send null for "no change", so don't let it erase facts.
-            given = {k: v for k, v in args.items() if v is not None}
-            await database.update_profile(
-                db, user_id, ProfileFields.model_validate(given)
+            fields = ProfileFields.model_validate(
+                {k: v for k, v in args.items() if v is not None}
             )
+            if guessed := _guessed_lifts(
+                fields,
+                await database.get_profile(db, user_id),
+                await _numbers_given(db, user_id),
+            ):
+                return {
+                    "error": "Not saved. The user never gave these weights. Send the "
+                    "lifts again without a weight. If they wrote a weight in words, "
+                    "ask them for the number.",
+                    "problems": guessed,
+                }
+            await database.update_profile(db, user_id, fields)
             return {"ok": True}
 
         if name == "propose_plan":
             draft = WeekDraft.model_validate(without_ids(args))
             week = await _fill_in_week(db, user_id, draft, reply.draft)
+            profile = await database.set_timezone(db, user_id, timezone)
+            _mark_estimates(week, profile, await _numbers_given(db, user_id))
             waiting = reply.draft or await database.get_shown_draft(db, user_id)
             if waiting and _outline(waiting) == _outline(week):
                 return {
                     "error": "Nothing changed, so there is no new draft. The last "
                     "one is still waiting. Just answer the user."
                 }
-            profile = await database.set_timezone(db, user_id, timezone)
             today = datetime.now(ZoneInfo(timezone)).date()
             if problems := find_problems(week, profile, today):
                 return {"error": "Draft not created. Fix these.", "problems": problems}

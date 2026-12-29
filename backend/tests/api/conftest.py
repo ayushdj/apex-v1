@@ -13,6 +13,7 @@ async def people(db):
     clients = []
     for name in ("me", "other"):
         user = await database.sign_in_with_google(db, name, f"{name}@example.com", name)
+        await database.set_ai_consent(db, user.id, True)
         token = await database.create_login(db, user.id, days=1)
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),

@@ -17,7 +17,9 @@ MONDAY = date.today() + timedelta(days=7 - date.today().weekday())  # next week
 
 @pytest.fixture
 async def user(db):
-    return await database.sign_in_with_google(db, "g1", "a@example.com", "A")
+    user = await database.sign_in_with_google(db, "g1", "a@example.com", "A")
+    await database.set_ai_consent(db, user.id, True)
+    return user
 
 
 @pytest.fixture
@@ -93,7 +95,7 @@ async def test_one_message_at_a_time(send):
         return say("done")
 
     first = asyncio.create_task(send("one", model=slow))
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 10)
     assert (await send("two", say("no"))).status_code == 409
     finish.set()
     assert (await first).json()["text"] == "done"

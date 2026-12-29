@@ -11,6 +11,7 @@ import pytest
 from app.agent import ModelError
 from app.api.dependencies import get_model
 from app.api.main import app
+from app.database.users import OWNED
 from tests.sample import as_draft, week
 from tests.scripted_model import Script, ask_tool, say
 
@@ -56,10 +57,18 @@ def targets(plan):
     ]
 
 
+async def report(person, owner):
+    """Reports the owner's last answer."""
+    answer = (await owner.get("/chat")).json()["messages"][-1]
+    assert answer["role"] == "assistant"
+    return await person.post("/reports", json={"messageId": answer["id"], "reason": "wrong"})
+
+
 async def everything_stored(db, user_id):
-    """All that the database holds about one person, in every collection."""
+    """All that the database holds about one person, in every collection. What the AI
+    costs is one total for everyone."""
     found = {}
-    for name in sorted(await db.list_collection_names()):
+    for name in sorted({*await db.list_collection_names()} - {"spending"}):
         docs = db[name].find({"$or": [{"userId": user_id}, {"_id": user_id}]}).sort("_id", 1)
         found[name] = [d async for d in docs]
     return found
@@ -67,13 +76,14 @@ async def everything_stored(db, user_id):
 
 @pytest.fixture
 async def busy(people):
-    """Both people have a profile, a saved plan for the same week, a check mark and
-    a newer draft. The steps alternate, so neither person's data is always the latest."""
+    """Both people have a profile, a saved plan for the same week, a check mark, a
+    reported answer and a newer draft. The steps alternate, so neither person's data is always the latest."""
     for person, secret in zip(people, SECRETS):
         await draft(person, secret)
     for person in people:
         [first, _] = targets(await save(person))
         assert (await person.put(first[0], params=first[1])).status_code == 204
+        assert (await report(person, person)).status_code == 204
     for person, secret in reversed(list(zip(people, SECRETS))):
         await draft(person, secret)
     return people
@@ -91,7 +101,7 @@ async def test_the_app_shows_only_my_data(pair):
     # Every page that can be read. A new endpoint fails here until it is added.
     pages = {"/me": {}, "/chat": {}, "/plans": {"today": str(TODAY)}}
     readable = {path for path, methods in app.openapi()["paths"].items() if "get" in methods}
-    assert readable - {"/health"} == set(pages)
+    assert readable - {"/health", "/privacy"} == set(pages)
 
     for path, params in pages.items():
         res = await me.get(path, params=params)
@@ -117,7 +127,8 @@ async def test_nothing_i_do_changes_someone_elses_data(db, pair):
     me, mine, other, _ = pair
     [theirs] = await saved_weeks(other)
     before = await everything_stored(db, other.user_id)
-    assert all(before[name] for name in ("users", "logins", "profiles", "plans", "messages", "logs"))
+    assert set(before) == {"users", *OWNED} and all(before.values())
+    assert (await report(me, other)).status_code == 404
 
     for path, params in targets(theirs["plan"]):
         assert (await me.put(path, params=params)).status_code == 404
@@ -136,6 +147,8 @@ async def test_nothing_i_do_changes_someone_elses_data(db, pair):
     app.dependency_overrides[get_model] = lambda: broken
     res = await me.post("/chat", json={"text": "Hello?", "timezone": "Asia/Tokyo"})
     assert res.status_code == 502
+    assert (await me.delete("/me/ai-consent")).status_code == 204
+    assert (await me.put("/me/ai-consent")).status_code == 204
     assert (await me.post("/auth/sign-out")).status_code == 204
 
     assert await everything_stored(db, other.user_id) == before
@@ -176,3 +189,15 @@ async def test_waiting_for_an_answer_is_private(people):
     await send(me, "Hello", say("Hi."))  # not blocked by the other person's message
     finish.set()
     assert (await waiting).json()["text"] == "Done."
+
+
+async def test_deleting_my_account_leaves_nothing_of_mine_and_all_of_theirs(db, pair):
+    me, mine, other, _ = pair
+    before = await everything_stored(db, other.user_id)
+    assert (await me.delete("/me")).status_code == 204
+    left = await everything_stored(db, me.user_id)
+    assert set(left) == {"users", *OWNED} and not any(left.values())
+    for name in await db.list_collection_names():  # nor anywhere else
+        assert mine not in str([d async for d in db[name].find()]), name
+    assert (await me.get("/me")).status_code == 401
+    assert await everything_stored(db, other.user_id) == before

@@ -71,7 +71,7 @@ async def test_sign_in_then_out(http, db):
     phone, laptop = await sign_in(http), await sign_in(http, aud="web-app")
     assert await db.users.count_documents({}) == 1
     me = await http.get("/me", headers=phone)
-    assert me.json() == {"name": "Ada", "email": "a@example.com"}
+    assert (me.json()["name"], me.json()["email"]) == ("Ada", "a@example.com")
 
     assert (await http.post("/auth/sign-out", headers=phone)).status_code == 204
     assert (await http.get("/me", headers=phone)).status_code == 401
@@ -127,7 +127,7 @@ async def test_logins_expire_and_tokens_are_not_stored(http, db):
 
 async def test_every_endpoint_needs_sign_in_unless_listed(http):
     """A new endpoint fails here if it forgets to ask who the user is."""
-    public = {("get", "/health"), ("post", "/auth/google")}
+    public = {("get", "/health"), ("get", "/privacy"), ("post", "/auth/google")}
     for path, methods in app.openapi()["paths"].items():
         for method in methods:
             if (method, path) not in public:

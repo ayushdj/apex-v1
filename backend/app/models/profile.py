@@ -32,7 +32,7 @@ class Activity(Model):
 
 class Lift(Model):
     exercise: Text
-    weight: Weight
+    weight: Weight | None = None  # empty until the user says how much
 
 
 class ProfileFields(Model):

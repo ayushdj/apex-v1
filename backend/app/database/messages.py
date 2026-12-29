@@ -29,6 +29,14 @@ async def recent_messages(
     return [Message.model_validate(d) async for d in cursor][::-1]
 
 
+async def nth_latest_sent(db: AsyncDatabase, user_id: str, n: int) -> datetime | None:
+    """When the user sent their nth latest message, or None if they sent fewer."""
+    cursor = db.messages.find({"userId": user_id, "role": "user"})
+    async for doc in cursor.sort("createdAt", -1).skip(n - 1).limit(1):
+        return doc["createdAt"]
+    return None
+
+
 async def delete_message(db: AsyncDatabase, user_id: str, message_id: str) -> None:
     await db.messages.delete_one({"_id": message_id, "userId": user_id})
 

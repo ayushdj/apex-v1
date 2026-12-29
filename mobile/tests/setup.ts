@@ -29,7 +29,12 @@ jest.mock('@react-native-google-signin/google-signin', () => {
   GoogleSigninButton.Color = {};
   return {
     GoogleSigninButton,
-    GoogleSignin: { configure: jest.fn(), signIn: jest.fn(), signOut: jest.fn(async () => null) },
+    GoogleSignin: {
+      configure: jest.fn(),
+      signIn: jest.fn(),
+      signOut: jest.fn(async () => null),
+      revokeAccess: jest.fn(async () => null),
+    },
     isSuccessResponse: (answer: { type: string }) => answer.type === 'success',
     isErrorWithCode: (error: { code?: string }) => !!error.code,
     statusCodes: { IN_PROGRESS: 'IN_PROGRESS' },

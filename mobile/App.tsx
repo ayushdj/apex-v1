@@ -3,7 +3,6 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   AppState,
   Keyboard,
   KeyboardAvoidingView,
@@ -14,8 +13,9 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, connect } from './src/api';
-import { forgetGoogle } from './src/google';
+import { ApiError, connect, type Me } from './src/api';
+import { forgetGoogle, leaveGoogle } from './src/google';
+import { Account } from './src/pages/Account';
 import { Chat } from './src/pages/Chat';
 import { MyPlan } from './src/pages/MyPlan';
 import { SignIn } from './src/pages/SignIn';
@@ -41,11 +41,16 @@ export default function App() {
     await Promise.allSettled([SecureStore.deleteItemAsync(TOKEN), forgetGoogle()]);
   }, []);
 
+  const deleted = useCallback(async () => {
+    await leaveGoogle().catch(() => {}); // the account is gone either way
+    await signedOut();
+  }, [signedOut]);
+
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
       {token ? (
-        <Pages key={token} token={token} onSignedOut={signedOut} />
+        <Pages key={token} token={token} onSignedOut={signedOut} onDeleted={deleted} />
       ) : (
         token === null && <SignIn onSignedIn={signedIn} />
       )}
@@ -55,11 +60,16 @@ export default function App() {
 
 type Page = 'chat' | 'plan';
 
-function Pages({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
+type PagesProps = { token: string; onSignedOut: () => void; onDeleted: () => void };
+
+function Pages({ token, onSignedOut, onDeleted }: PagesProps) {
   const api = useMemo(() => connect(token), [token]);
   const [page, setPage] = useState<Page>('chat');
   const [refresh, setRefresh] = useState(0);
   const [typing, setTyping] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  // undefined until the first answer, null if there was none
+  const [me, setMe] = useState<Me | null>();
 
   useEffect(() => {
     const listeners = [
@@ -72,12 +82,24 @@ function Pages({ token, onSignedOut }: { token: string; onSignedOut: () => void 
     return () => listeners.forEach((l) => l.remove());
   }, []);
 
+  const loadMe = useCallback(
+    () =>
+      api.me().then(setMe, (error: ApiError) => {
+        if (error.status === 401) onSignedOut(); // the login expired
+        setMe((known) => known ?? null);
+      }),
+    [api, onSignedOut],
+  );
+
+  useEffect(() => void loadMe(), [loadMe, refresh]);
+
   const onError = useCallback(
     (error: ApiError) => {
-      if (error.status === 401) onSignedOut(); // the login expired
+      if (error.status === 401) onSignedOut();
+      if (error.status === 403) loadMe(); // AI coaching was turned off on another device
       return error.message;
     },
-    [onSignedOut],
+    [loadMe, onSignedOut],
   );
 
   function open(next: Page) {
@@ -86,33 +108,40 @@ function Pages({ token, onSignedOut }: { token: string; onSignedOut: () => void 
     if (next === 'plan') setRefresh((n) => n + 1); // the coach may have saved a plan
   }
 
-  async function account() {
-    const me = await api.me().catch(() => null);
-    Alert.alert(me?.name || 'Your account', me?.email, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign out',
-        style: 'destructive',
-        onPress: async () => {
-          await api.signOut().catch(() => {}); // sign out here even without a connection
-          onSignedOut();
-        },
-      },
-    ]);
+  function openAccount() {
+    Keyboard.dismiss();
+    loadMe();
+    setAccountOpen(true);
   }
 
-  const shared = { api, onError, refresh, onAccount: account };
+  async function signOut() {
+    await api.signOut().catch(() => {}); // sign out here even without a connection
+    onSignedOut();
+  }
+
+  const shared = { api, onError, refresh, onAccount: openAccount };
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.white }}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {/* Both pages stay open, so a half-written message isn't lost. */}
         <View style={page === 'chat' ? { flex: 1 } : { display: 'none' }}>
-          <Chat {...shared} onSeePlan={() => open('plan')} />
+          <Chat {...shared} me={me} onAllowed={loadMe} onSeePlan={() => open('plan')} />
         </View>
         <View style={page === 'plan' ? { flex: 1 } : { display: 'none' }}>
           <MyPlan {...shared} onChat={() => open('chat')} />
         </View>
       </KeyboardAvoidingView>
+      {accountOpen && (
+        <Account
+          api={api}
+          me={me}
+          onChanged={loadMe}
+          onClose={() => setAccountOpen(false)}
+          onSignOut={signOut}
+          onDeleted={onDeleted}
+          onError={onError}
+        />
+      )}
       {!typing && (
         <SafeAreaView edges={['bottom']} style={s.tabs} accessibilityRole="tablist">
           <Tab title="Chat" icon="bubble.left" on={page === 'chat'} onPress={() => open('chat')} />

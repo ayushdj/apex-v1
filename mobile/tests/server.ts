@@ -3,9 +3,23 @@
 import type { Check, Exercise, Message, Plan, PlannedWeek, Session } from '../src/api';
 import { addDays } from '../src/dates';
 
-type Person = { name: string; messages: Message[]; weeks: PlannedWeek[]; answering: boolean };
+type Person = {
+  name: string;
+  messages: Message[];
+  weeks: PlannedWeek[];
+  answering: boolean;
+  aiConsent: boolean;
+  reports: { messageId: string; reason: string }[];
+};
 
-const person = (name: string): Person => ({ name, messages: [], weeks: [], answering: false });
+const person = (name: string): Person => ({
+  name,
+  messages: [],
+  weeks: [],
+  answering: false,
+  aiConsent: true,
+  reports: [],
+});
 
 export class Server {
   people: Record<string, Person> = { ada: person('Ada'), bob: person('Bob') };
@@ -48,7 +62,7 @@ export class Server {
     call: string,
     query: URLSearchParams,
     token: string | undefined,
-    body: { idToken?: string; text?: string },
+    body: { idToken?: string; text?: string; messageId?: string; reason?: string },
   ): [number, unknown] {
     if (call === 'POST /auth/google') {
       const found = this.people[body.idToken!];
@@ -59,7 +73,29 @@ export class Server {
     const me = token && !this.expired ? this.people[token] : undefined;
     if (!me) return [401, { detail: 'Please sign in.' }];
 
-    if (call === 'GET /me') return [200, { name: me.name, email: `${token}@example.com` }];
+    if (call === 'GET /me') {
+      return [
+        200,
+        {
+          name: me.name,
+          email: `${token}@example.com`,
+          aiConsent: me.aiConsent,
+          contactEmail: 'help@example.com',
+        },
+      ];
+    }
+    if (call === 'DELETE /me') {
+      delete this.people[token!];
+      return [204, null];
+    }
+    if (call.endsWith('/me/ai-consent')) {
+      me.aiConsent = call.startsWith('PUT');
+      return [204, null];
+    }
+    if (call === 'POST /reports') {
+      me.reports.push({ messageId: body.messageId!, reason: body.reason! });
+      return [204, null];
+    }
     if (call === 'POST /auth/sign-out') return [204, null];
     if (call === 'GET /plans') return [200, me.weeks];
     if (call === 'GET /chat') {
@@ -72,6 +108,7 @@ export class Server {
       ];
     }
     if (call === 'POST /chat') {
+      if (!me.aiConsent) return [403, { detail: 'Allow AI coaching first.' }];
       this.onSend(me, body.text!);
       return [200, {}];
     }

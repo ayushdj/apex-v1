@@ -47,8 +47,10 @@ PROFILE_EXAMPLE = {
         }
     ],
     "availableDays": ["Mon", "Fri"],
+    # One without a weight, because models copy what they see here.
     "currentLifts": [
-        {"exercise": "Deadlift", "weight": {"value": 60, "unit": "kg"}}
+        {"exercise": "Hip thrust"},
+        {"exercise": "Incline press", "weight": {"value": 47.5, "unit": "lb"}},
     ],
 }
 DAY_EXAMPLE = {
@@ -82,7 +84,8 @@ DAY_EXAMPLE = {
 TOOLS = [
     _tool(
         "update_profile",
-        "Remember lasting facts about the user. Send only the fields that changed. "
+        "Remember lasting facts the user told you, never guesses. Leave out a lift's "
+        "weight if they didn't give it. Send only the fields that changed. "
         "A list replaces the saved one, so include the items to keep. "
         f"Example of the format: {json.dumps(PROFILE_EXAMPLE)}",
         _schema(ProfileFields),

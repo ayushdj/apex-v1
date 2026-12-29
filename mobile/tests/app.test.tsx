@@ -3,7 +3,7 @@
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 
 import App from '../App';
 import { makePlan, Server } from './server';
@@ -16,6 +16,7 @@ const user = userEvent.setup();
 const googleSignIn = GoogleSignin.signIn as jest.Mock;
 
 beforeEach(async () => {
+  jest.clearAllMocks();
   jest.useFakeTimers({ now: new Date(2026, 11, 28, 9) }); // that Monday, 9 in the morning
   server = new Server();
   global.fetch = server.fetch as unknown as typeof fetch;
@@ -42,10 +43,15 @@ async function openSignedIn() {
 
 async function signOut() {
   await press('Account');
+  await press('Sign out');
+  await screen.findByText('Sign in with Google');
+}
+
+/** Presses a button in the last question the phone asked. */
+async function choose(text: string) {
   await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
   const buttons = (Alert.alert as jest.Mock).mock.lastCall[2];
-  await act(async () => buttons.find((b: { text: string }) => b.text === 'Sign out').onPress());
-  await screen.findByText('Sign in with Google');
+  await act(async () => buttons.find((b: { text: string }) => b.text === text).onPress());
 }
 
 async function type(text: string) {
@@ -121,6 +127,87 @@ describe('signing in', () => {
       expect(screen.queryByText(text, everywhere)).toBeNull();
     }
     expect(screen.queryByDisplayValue('Half-written secret', everywhere)).toBeNull();
+  });
+});
+
+describe('account and privacy', () => {
+  test('nothing can be sent before AI coaching is allowed', async () => {
+    server.people.ada.aiConsent = false;
+    await openSignedIn();
+    expect(await screen.findByText('Allow AI coaching?')).toBeOnTheScreen();
+    expect(screen.getByText(/OpenRouter/)).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Message')).toBeNull();
+    await press('Allow AI coaching');
+    await type('Hello');
+    expect(await screen.findByText('You said: Hello')).toBeOnTheScreen();
+  });
+
+  test('AI coaching can be turned off, and old messages stay', async () => {
+    server.say(server.people.ada, 'assistant', 'Earlier answer');
+    await openSignedIn();
+    await screen.findByLabelText('Message');
+    await press('Account');
+    await fireEvent(await screen.findByLabelText('AI coaching'), 'valueChange', false);
+    await waitFor(() => expect(server.people.ada.aiConsent).toBe(false));
+    await press('Done');
+    expect(await screen.findByText('Allow AI coaching?')).toBeOnTheScreen();
+    expect(screen.getByText('Earlier answer')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Message')).toBeNull();
+  });
+
+  test('asks again if it was turned off on another device', async () => {
+    await openSignedIn();
+    await screen.findByLabelText('Message');
+    server.people.ada.aiConsent = false;
+    await type('Hello');
+    expect(await screen.findByText('Allow AI coaching?')).toBeOnTheScreen();
+    expect(server.people.ada.messages).toEqual([]);
+  });
+
+  test('the account is deleted only after confirming', async () => {
+    await openSignedIn();
+    await press('Account');
+    expect(await screen.findByText('ada@example.com')).toBeOnTheScreen();
+    await press('Delete account');
+    expect(server.people.ada).toBeDefined();
+    await choose('Delete account');
+    expect(await signInPage()).toBeOnTheScreen();
+    expect(server.people.ada).toBeUndefined();
+    expect(await SecureStore.getItemAsync('token')).toBeNull();
+    expect(GoogleSignin.revokeAccess).toHaveBeenCalled();
+  });
+
+  test('an account that could not be deleted is still there', async () => {
+    await openSignedIn();
+    await press('Account');
+    await press('Delete account');
+    server.down = true;
+    await choose('Delete account');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Can't reach Apex/);
+    expect(await SecureStore.getItemAsync('token')).toBe('ada');
+    expect(GoogleSignin.revokeAccess).not.toHaveBeenCalled();
+  });
+
+  test('a bad answer can be reported', async () => {
+    server.say(server.people.ada, 'user', 'Hi');
+    server.say(server.people.ada, 'assistant', 'Bad advice');
+    await openSignedIn();
+    await press('Report this answer');
+    await choose('It could hurt someone');
+    expect(await screen.findByText('Reported. Thank you.')).toBeOnTheScreen();
+    const [, answer] = server.people.ada.messages;
+    expect(server.people.ada.reports).toEqual([{ messageId: answer.id, reason: 'unsafe' }]);
+  });
+
+  test('the policy and contact address can be opened', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    await render(<App />);
+    await press('Privacy policy', 'link');
+    expect(open).toHaveBeenLastCalledWith('http://server/privacy');
+    await signIn();
+    await press('Account');
+    await press('Contact us', 'link');
+    expect(open).toHaveBeenLastCalledWith('mailto:help@example.com');
   });
 });
 

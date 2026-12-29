@@ -9,9 +9,9 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from ..agent import ModelError
-from ..config import setting, whole_number
+from ..config import contact_email, setting, whole_number
 from ..database import connect, ensure_indexes
-from . import auth, chat, plans
+from . import account, auth, chat, plans, privacy
 from .google import client_ids
 
 log = logging.getLogger("uvicorn.error")
@@ -22,8 +22,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Stop now, rather than partway through someone's first chat.
     for name in ("OPENROUTER_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
         setting(name)
-    whole_number("SIGN_IN_DAYS")
+    for name in ("SIGN_IN_DAYS", "DAILY_MESSAGES", "MONTHLY_BUDGET_USD"):
+        whole_number(name)
     client_ids()
+    contact_email()
     app.state.db = connect()
     try:
         await ensure_indexes(app.state.db)
@@ -34,8 +36,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Apex", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(chat.router)
 app.include_router(plans.router)
+app.include_router(privacy.router)
 
 
 # Details go to the server's log. The app only gets something it can show.

@@ -8,7 +8,7 @@ from pydantic import Field
 from .. import database
 from ..config import whole_number
 from ..models.common import Model, Text
-from .dependencies import SIGN_IN, Db, Token, UserId
+from .dependencies import Db, Token
 from .google import GoogleUnavailable, InvalidGoogleToken, verify_google_token
 
 log = logging.getLogger("uvicorn.error")
@@ -19,12 +19,9 @@ class GoogleSignIn(Model):
     id_token: Text = Field(max_length=5000, description="The ID token from Google")
 
 
-class Me(Model):
+class SignedIn(Model):
     name: str
     email: str
-
-
-class SignedIn(Me):
     token: str = Field(description="Send this as `Authorization: Bearer <token>`")
 
 
@@ -48,12 +45,3 @@ async def sign_in(body: GoogleSignIn, db: Db) -> SignedIn:
 async def sign_out(db: Db, token: Token) -> None:
     """Signs out this device only. Its token stops working right away."""
     await database.delete_login(db, token)
-
-
-@router.get("/me")
-async def me(db: Db, user_id: UserId) -> Me:
-    """Who is signed in."""
-    user = await database.get_user(db, user_id)
-    if not user:
-        raise HTTPException(401, SIGN_IN)
-    return Me(name=user.name, email=user.email)

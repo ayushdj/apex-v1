@@ -11,11 +11,14 @@ SETTINGS = {
     "LLM_MODEL": "model",
     "SIGN_IN_DAYS": "30",
     "GOOGLE_CLIENT_IDS": "web-app",
+    "CONTACT_EMAIL": "help@example.com",
+    "DAILY_MESSAGES": "40",
+    "MONTHLY_BUDGET_USD": "20",
 }
 
 
 @pytest.mark.parametrize(
-    "name, value", [*((name, "") for name in [*SETTINGS, "MONGODB_URI"]), ("SIGN_IN_DAYS", "0")]
+    "name, value", [*((name, "") for name in [*SETTINGS, "MONGODB_URI"]), ("SIGN_IN_DAYS", "0"), ("CONTACT_EMAIL", "nobody"), ("MONTHLY_BUDGET_USD", "-5")]
 )
 async def test_bad_settings_stop_the_server(monkeypatch, name, value):
     monkeypatch.setattr(config, "_load", lambda: None)  # leaves backend/.env out of it

@@ -28,3 +28,8 @@ export async function askGoogle(): Promise<string | null> {
 export async function forgetGoogle(): Promise<void> {
   await GoogleSignin.signOut();
 }
+
+/** Takes back the access the user gave Apex at Google. */
+export async function leaveGoogle(): Promise<void> {
+  await GoogleSignin.revokeAccess();
+}

@@ -54,7 +54,15 @@ export type Message = {
 };
 export type History = { messages: Message[]; hasMore: boolean; answering: boolean };
 
-export type Me = { name: string; email: string };
+export type Me = {
+  name: string;
+  email: string;
+  aiConsent: boolean; // messages and details may go to the AI service
+  contactEmail: string;
+};
+export type ReportReason = 'unsafe' | 'wrong' | 'offensive' | 'other';
+
+export const privacyPolicy = `${URL}/privacy`;
 
 /** Its message can be shown to the user. The status is 0 if there was no answer. */
 export class ApiError extends Error {
@@ -98,7 +106,7 @@ async function request<T>(
 }
 
 export const signIn = (idToken: string) =>
-  request<Me & { token: string }>('POST', '/auth/google', null, { idToken });
+  request<{ token: string }>('POST', '/auth/google', null, { idToken });
 
 /** The calls that need a signed-in user. */
 export function connect(token: string) {
@@ -107,6 +115,11 @@ export function connect(token: string) {
   return {
     signOut: () => request<void>('POST', '/auth/sign-out', token),
     me: () => request<Me>('GET', '/me', token),
+    deleteAccount: () => request<void>('DELETE', '/me', token),
+    allowAi: (allowed: boolean) =>
+      request<void>(allowed ? 'PUT' : 'DELETE', '/me/ai-consent', token),
+    report: (messageId: string, reason: ReportReason) =>
+      request<void>('POST', '/reports', token, { messageId, reason }),
     history: (before?: string) =>
       request<History>(
         'GET',

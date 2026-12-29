@@ -5,34 +5,40 @@ import {
   FlatList,
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 
-import type { Api, ApiError, History, Message } from '../api';
+import type { Api, ApiError, History, Me, Message } from '../api';
+import { AiConsent } from '../components/AiConsent';
 import { Button } from '../components/Button';
 import { CoachText } from '../components/CoachText';
 import { DraftCard } from '../components/DraftCard';
 import { Header } from '../components/Header';
+import { ReportButton } from '../components/ReportButton';
 import { colors, display } from '../theme';
 
 type Props = {
   api: Api;
+  me: Me | null | undefined; // undefined while loading, null if it couldn't be loaded
+  onAllowed: () => Promise<unknown>; // AI coaching was turned on
   onAccount: () => void;
   onSeePlan: () => void;
   onError: (error: ApiError) => string; // what to show
   refresh: number; // changes when the app comes back to the front
 };
 
-export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
+export function Chat({ api, me, onAllowed, onAccount, onSeePlan, onError, refresh }: Props) {
   const [messages, setMessages] = useState<Message[] | null>(null); // oldest first
   const [hasMore, setHasMore] = useState(false);
   const [answering, setAnswering] = useState(false); // to a message sent earlier
   const [sending, setSending] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [allowing, setAllowing] = useState(false);
   const loadingOlder = useRef(false);
 
   // iOS keeps a tall message box tall after it is emptied, so start a new one.
@@ -109,8 +115,23 @@ export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
     setSending(null);
   }
 
+  async function allowAi() {
+    setAllowing(true);
+    setError('');
+    try {
+      await api.allowAi(true);
+      await onAllowed();
+    } catch (e) {
+      setError(onError(e as ApiError));
+    } finally {
+      setAllowing(false);
+    }
+  }
+
   const newestFirst = useMemo(() => [...(messages ?? [])].reverse(), [messages]);
   const busy = sending !== null || answering;
+  const needsConsent = me?.aiConsent === false;
+  const loading = messages === null || me === undefined;
   const canSend = !busy && messages !== null && text.trim() !== '';
 
   return (
@@ -119,7 +140,7 @@ export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
         <Header title="Chat" onAccount={onAccount} />
       </View>
 
-      {messages === null ? (
+      {loading ? (
         <View style={s.middle}>
           {error ? (
             <Button quiet title="Try again" onPress={reload} />
@@ -127,6 +148,10 @@ export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
             <ActivityIndicator color={colors.ink} />
           )}
         </View>
+      ) : messages.length === 0 && needsConsent ? (
+        <ScrollView contentContainerStyle={s.firstTime}>
+          <AiConsent onAllow={allowAi} busy={allowing} />
+        </ScrollView>
       ) : messages.length === 0 && !busy ? (
         <View style={s.start}>
           <Text style={s.question}>What does your week look like?</Text>
@@ -165,11 +190,22 @@ export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
                 {item.plan && (
                   <DraftCard
                     plan={item.plan}
-                    waiting={index === 0 && !busy && item.plan.status === 'draft'}
+                    waiting={index === 0 && !busy && !needsConsent && item.plan.status === 'draft'}
                     onApprove={() => send('Yes, save this plan.')}
                     onSeePlan={onSeePlan}
                   />
                 )}
+                <ReportButton
+                  onReport={(reason) =>
+                    api.report(item.id, reason).then(
+                      () => true,
+                      (e) => {
+                        setError(onError(e));
+                        return false;
+                      },
+                    )
+                  }
+                />
               </View>
             )
           }
@@ -181,29 +217,36 @@ export function Chat({ api, onAccount, onSeePlan, onError, refresh }: Props) {
           {error}
         </Text>
       )}
-      <View style={s.composer}>
-        <TextInput
-          key={box}
-          accessibilityLabel="Message"
-          placeholder="Message your coach"
-          placeholderTextColor={colors.quiet}
-          multiline
-          maxLength={4000}
-          value={text}
-          onChangeText={setText}
-          style={s.input}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Send"
-          accessibilityState={{ disabled: !canSend }}
-          disabled={!canSend}
-          onPress={() => send(text)}
-          style={[s.send, !canSend && { backgroundColor: colors.steel }]}
-        >
-          <SymbolView name="arrow.up" size={20} weight="bold" tintColor={colors.white} />
-        </Pressable>
-      </View>
+      {!loading && needsConsent && messages.length > 0 && (
+        <ScrollView style={s.consentBelow}>
+          <AiConsent onAllow={allowAi} busy={allowing} />
+        </ScrollView>
+      )}
+      {!needsConsent && (
+        <View style={s.composer}>
+          <TextInput
+            key={box}
+            accessibilityLabel="Message"
+            placeholder="Message your coach"
+            placeholderTextColor={colors.quiet}
+            multiline
+            maxLength={4000}
+            value={text}
+            onChangeText={setText}
+            style={s.input}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            onPress={() => send(text)}
+            style={[s.send, !canSend && { backgroundColor: colors.steel }]}
+          >
+            <SymbolView name="arrow.up" size={20} weight="bold" tintColor={colors.white} />
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -219,6 +262,14 @@ const Mine = ({ text }: { text: string }) => (
 const s = StyleSheet.create({
   header: { paddingHorizontal: 20, paddingVertical: 8 },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  firstTime: { flexGrow: 1, justifyContent: 'flex-end' },
+  consentBelow: {
+    flexGrow: 0,
+    flexShrink: 0, // the messages above make room, so the button is in view
+    maxHeight: '85%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.steel,
+  },
   start: { flex: 1, justifyContent: 'flex-end', padding: 20, gap: 10 },
   question: { fontFamily: display, fontSize: 32, lineHeight: 36, color: colors.ink },
   hint: { fontSize: 16, lineHeight: 23, color: colors.quiet },

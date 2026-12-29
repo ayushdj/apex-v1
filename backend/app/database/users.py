@@ -1,7 +1,10 @@
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
-from ..models import SignIn, User
+from ..models import SignIn, User, now
+
+# Everything that belongs to a person, by its `userId`. Add new collections here.
+OWNED = ("logins", "profiles", "plans", "messages", "logs", "reports")
 
 
 async def sign_in_with_google(
@@ -28,3 +31,18 @@ async def sign_in_with_google(
 async def get_user(db: AsyncDatabase, user_id: str) -> User | None:
     doc = await db.users.find_one({"_id": user_id})
     return User.model_validate(doc) if doc else None
+
+
+async def set_ai_consent(db: AsyncDatabase, user_id: str, allowed: bool) -> None:
+    """Records whether their messages and details may go to the AI service."""
+    change = {"$set": {"aiConsentAt": now()}} if allowed else {"$unset": {"aiConsentAt": ""}}
+    await db.users.update_one({"_id": user_id}, change)
+
+
+async def delete_account(db: AsyncDatabase, user_id: str) -> None:
+    """Deletes the person and everything stored about them, or nothing if it fails."""
+    async with db.client.start_session() as session:
+        async with await session.start_transaction():
+            for name in OWNED:
+                await db[name].delete_many({"userId": user_id}, session=session)
+            await db.users.delete_one({"_id": user_id}, session=session)
