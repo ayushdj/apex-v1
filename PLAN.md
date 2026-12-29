@@ -25,8 +25,8 @@ and the plan is saved only after you say yes. You then tick off each exercise.
 V1 stays as it is. These steps add what Apple requires and what real users need.
 "You" marks what only Ayush can do.
 
-1. [ ] **Permanent database.** Fix the Atlas login, so that accounts and plans
-   survive a restart. You: reset the database password in Atlas.
+1. [x] **Permanent database.** Accounts and plans are kept in Atlas, so they
+   survive a restart. The app has its own database user and database, `apex_v1`.
 2. [ ] **Safer coaching.** Save a lift without a weight when the user didn't give
    one, and never save a guess as fact. Tell people to see a professional about
    pain or a medical condition.
@@ -41,7 +41,18 @@ V1 stays as it is. These steps add what Apple requires and what real users need.
    OpenRouter, because every message costs money.
 5. [ ] **Server online.** Host it at a secure web address with its own settings,
    database backups and an alert when it fails. Point the app at it.
-   You: choose the host and approve the cost.
+   - No `.env` file in production. That file is only for running on a Mac.
+   - The database address and OpenRouter key come from the host's secret store
+     or a vault. Never put them in a ConfigMap, the code or the deployed image.
+   - Ordinary settings, such as the model name, come from the host's settings or
+     a ConfigMap.
+   - Production gets its own OpenRouter key with a spending limit, and its own
+     database user that can only reach the production database.
+   - Docker packages the server and Kubernetes runs it. The files are ready in
+     `deploy/` and tested on minikube.
+   - Run one copy until "whose message is being answered" moves from the server's
+     memory to the database.
+   - You: choose the cluster and a web address, and approve the cost.
 6. [ ] **Sign in with Apple.** Apple requires a private option next to Google.
    Deleting an account must also cancel its Apple sign-in.
    You: join the Apple Developer Program ($99 a year). Start early, since approval

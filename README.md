@@ -108,6 +108,55 @@ Set up the real database, once `backend/.env` is filled in:
 
     bash scripts/setup-db.sh
 
+## Put the server online
+
+Docker packages the server (`backend/Dockerfile`) and Kubernetes runs it (`deploy/`).
+The package holds no `.env` file, settings or secrets.
+
+    deploy/
+      kustomization.yaml    Which package to run, and the ConfigMap's settings
+      server.yaml           The server and its address inside the cluster
+      namespace.yaml        Apex's own area, where nothing may run as root
+    scripts/
+      kubernetes-secrets.sh Asks for the two secrets and saves them in the cluster
+
+1. Create a production database user in Atlas that can only read and write the
+   `apex_production` database, and an OpenRouter key with a spending limit. Don't
+   reuse the ones in `backend/.env`. Under Network Access, allow the cluster's
+   outgoing addresses.
+2. Fill in `GOOGLE_CLIENT_IDS` in `deploy/kustomization.yaml`.
+3. Build the package for the cluster's processors and push it to your registry:
+
+       docker build --platform linux/amd64 -t REGISTRY/apex-server:1 backend
+       docker push REGISTRY/apex-server:1
+
+   Then put `REGISTRY/apex-server` and the tag in `deploy/kustomization.yaml`.
+4. Check that `kubectl config current-context` names the right cluster. Save the
+   secrets, then start the server:
+
+       bash scripts/kubernetes-secrets.sh
+       kubectl apply -k deploy
+       kubectl -n apex rollout status deployment/apex-server
+
+For a new version, use a new tag and repeat steps 3 and 4 without the secrets. The
+old version stays up until the new one works. To go back to it, run
+`kubectl -n apex rollout undo deployment/apex-server`.
+
+To try it on minikube, run `docker build -t apex-server:1 backend` and
+`minikube image load apex-server:1` in place of step 3, then open
+http://localhost:8080/health after:
+
+    kubectl -n apex port-forward service/apex-server 8080:80
+
+Still missing: a public `https://` address, which depends on the cluster and domain.
+Put it in `EXPO_PUBLIC_API_URL` in `mobile/.env`, then build the app again.
+
+`backend/requirements.lock` holds the exact package versions, so production runs
+what was tested. To update them, run this in `backend`, then run every test:
+
+    .venv/bin/pip install -U --upgrade-strategy eager -r requirements-dev.txt
+    { echo "# The exact versions that were tested. To update them, see README.md."; .venv/bin/pip freeze; } > requirements.lock
+
 ## Using a local model
 
 Any service with OpenAI's chat API works. For Ollama, set `LLM_BASE_URL` to

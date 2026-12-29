@@ -1,0 +1,27 @@
+# Everything the server needs in Kubernetes. Start it with: kubectl apply -k deploy
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: apex
+
+resources:
+  - namespace.yaml
+  - server.yaml
+
+# Which package to run. Use a new tag for every release.
+images:
+  - name: apex-server
+    newName: apex-server
+    newTag: "1"
+
+# The ConfigMap: ordinary settings only. The database address and OpenRouter key
+# are secrets, added with scripts/kubernetes-secrets.sh. Never put them here.
+# Changing a setting restarts the server with the new value.
+configMapGenerator:
+  - name: apex-settings
+    literals:
+      - MONGODB_DB=apex_production
+      - LLM_BASE_URL=https://openrouter.ai/api/v1
+      - LLM_MODEL=qwen/qwen4-35b-a3b
+      # As in backend/.env. The server won't start while this is empty.
+      - GOOGLE_CLIENT_IDS=
+      - SIGN_IN_DAYS=30

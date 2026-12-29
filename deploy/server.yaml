@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apex-server
+spec:
+  # Keep this at 1. The server remembers in memory whose message is being answered
+  # (app/api/chat.py), so that has to move to the database before running more.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apex-server
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0 # the old version stays up until the new one works
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: apex-server
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Lets a reply that is being written finish before a restart.
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: apex-server
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: apex-settings
+            - secretRef:
+                name: apex-secrets
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5 # time for new requests to stop arriving
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+# Reachable inside the cluster only. The public https address comes later.
+apiVersion: v1
+kind: Service
+metadata:
+  name: apex-server
+spec:
+  selector:
+    app: apex-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
