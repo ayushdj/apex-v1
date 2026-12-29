@@ -97,6 +97,47 @@ https://developer.apple.com/app-store/review/guidelines/
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
 
+### Deployment
+In V1, every merge to `main` goes straight to production. V2 separates publishing a
+version from releasing it, so releases can follow a schedule, such as every quarter.
+
+1. **Publish, on every merge to `main`.** GitHub Actions runs the tests, builds the
+   Docker image, gives it a version number such as 1.4.0 and stores it in Amazon ECR,
+   which is AWS's version of Artifactory. Production doesn't change.
+2. **Release, when you choose.** In GitHub, start the Release workflow by hand and enter
+   a version. GitHub signs in to AWS with its limited role and tells the EC2 machine,
+   through AWS Systems Manager, to run exactly that image. No script to run on the
+   machine and no SSH.
+3. **Go back** by releasing the previous version the same way.
+
+GitHub keeps a record of who released which version and when.
+
+**How the pods are replaced:** keep the rolling update that V1 uses.
+
+| | Rolling update (chosen) | Blue-green |
+|---|---|---|
+| How it works | Starts one new pod, waits until it's healthy, removes an old one, and repeats | Starts a full second set of pods, then moves everyone over at once |
+| Downtime | None in a local test: all 595 requests during an update worked | None expected |
+| Memory | One extra pod during a release | Twice the pods, which is tight on a t3.small (2 GB) |
+| Old and new together | Both answer requests for a short time | Only one answers at a time |
+| Going back | Another rolling update to the old version | Faster, while the old set is still running |
+
+Consider blue-green if Apex moves to a bigger machine, or needs to try a new version in
+production before anyone uses it.
+
+**What releasing on a schedule changes:**
+- Database changes must work with the old and the new version, because both run during
+  a rolling update and going back must stay possible.
+- Each release holds more changes, so a problem is harder to trace than after a single
+  merge. An urgent fix needs a way out that doesn't bring unfinished work with it.
+- ECR keeps only the last 10 images today, so the version in production could be deleted
+  before the next release. Released versions must be kept.
+- The iPhone app is released separately, through the App Store, and people update it
+  when they like. The server must keep working with older versions of the app.
+
+To decide: the version numbers, how urgent fixes are released, and whether to try each
+version on a separate test server first.
+
 ## Decisions
 - **Model:** OpenRouter, starting with `qwen/qwen4-35b-a3b`. Step 2 was tested on
   `qwen3.5` and `gpt-oss:20b` running locally.
