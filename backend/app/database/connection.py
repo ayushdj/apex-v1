@@ -20,6 +20,8 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     )
     # Expired logins are deleted.
     await db.logins.create_index("expiresAt", expireAfterSeconds=0)
+    # So are claims left behind by a server that crashed while answering.
+    await db.answering.create_index("until", expireAfterSeconds=0)
     # One profile per user.
     await db.profiles.create_index("userId", unique=True)
     # One active plan per user per week.

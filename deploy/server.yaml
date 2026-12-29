@@ -3,9 +3,9 @@ kind: Deployment
 metadata:
   name: apex-server
 spec:
-  # Keep this at 1. The server remembers in memory whose message is being answered
-  # (app/api/chat.py), so that has to move to the database before running more.
-  replicas: 1
+  # Requests are shared between the two. If one stops, the other carries on while
+  # Kubernetes replaces it.
+  replicas: 2
   selector:
     matchLabels:
       app: apex-server

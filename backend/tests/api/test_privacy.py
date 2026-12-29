@@ -68,7 +68,7 @@ async def everything_stored(db, user_id):
     """All that the database holds about one person, in every collection. What the AI
     costs is one total for everyone."""
     found = {}
-    for name in sorted({*await db.list_collection_names()} - {"spending"}):
+    for name in sorted({*await db.list_collection_names()} - {"spending", "answering"}):
         docs = db[name].find({"$or": [{"userId": user_id}, {"_id": user_id}]}).sort("_id", 1)
         found[name] = [d async for d in docs]
     return found
@@ -199,5 +199,6 @@ async def test_deleting_my_account_leaves_nothing_of_mine_and_all_of_theirs(db, 
     assert set(left) == {"users", *OWNED} and not any(left.values())
     for name in await db.list_collection_names():  # nor anywhere else
         assert mine not in str([d async for d in db[name].find()]), name
+    assert await db.answering.count_documents({}) == 0
     assert (await me.get("/me")).status_code == 401
     assert await everything_stored(db, other.user_id) == before

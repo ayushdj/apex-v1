@@ -11,7 +11,7 @@ from ..agent import respond
 from ..database import NotAllowed
 from ..models import Plan, ReportReason
 from ..models.common import Model, Text, Timezone
-from .answering import is_answering, one_at_a_time
+from .answering import one_at_a_time
 from .dependencies import SIGN_IN, ChatModel, Db, UserId
 from .limits import check_limits
 
@@ -54,7 +54,8 @@ async def history(
     ] = None,
 ) -> ChatHistory:
     """The latest messages, or the ones before a time."""
-    answering = is_answering(user_id)  # first, so a reply that lands now isn't missed
+    # First, so a reply that lands now isn't missed.
+    answering = await database.is_answering(db, user_id)
     found = await database.recent_messages(db, user_id, PAGE + 1, before)
     messages = found[-PAGE:]
     drafts = await database.get_plans(db, user_id, [m.plan_id for m in messages if m.plan_id])
@@ -81,7 +82,7 @@ async def chat(body: ChatRequest, db: Db, model: ChatModel, user_id: UserId) -> 
     Send only the new message: the server keeps the history. The first message
     starts the chat. Answers can take up to a minute.
     """
-    with one_at_a_time(user_id):
+    async with one_at_a_time(db, user_id):
         user = await database.get_user(db, user_id)
         if not user:
             raise HTTPException(401, SIGN_IN)

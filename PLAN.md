@@ -56,8 +56,10 @@ V1 stays as it is. These steps add what Apple requires and what real users need.
    - Docker packages the server, and Kubernetes (k3s) runs it on one EC2 machine in
      AWS. GitHub Actions tests and deploys every merge to `main`. The files are ready
      in `deploy/aws/` and `.github/`, and tested on a local k3s but not yet in AWS.
-   - Run one copy until "whose message is being answered" moves from the server's
-     memory to the database.
+   - Two copies (pods) run at once and share the requests. If one stops, the other
+     carries on while Kubernetes replaces it. Both are on one machine, so if the
+     machine stops, Apex does too. Surviving that takes a second machine and an AWS
+     load balancer, which can wait until there are enough users to justify the cost.
    - Backups: the free Atlas tier for now, which has none. Before step 10, move to
      Atlas Flex, which has daily ones ($8 to $30 a month).
    - You: create the AWS stack, which starts its cost, choose a web address and add

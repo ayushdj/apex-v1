@@ -123,7 +123,7 @@ The package holds no `.env` file, settings or secrets.
 
     deploy/
       kustomization.yaml    Which package to run, and the ConfigMap's settings
-      server.yaml           The server and its address inside the cluster
+      server.yaml           The server, as two pods, and its address inside the cluster
       namespace.yaml        Apex's own area, where nothing may run as root
     scripts/
       kubernetes-secrets.sh Asks for the two secrets and saves them in the cluster

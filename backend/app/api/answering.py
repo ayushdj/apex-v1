@@ -1,25 +1,42 @@
-"""Whose last message is still being answered. This works for one server process;
-running several would need this in the database."""
+"""Lets the coach answer one message per person at a time."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import HTTPException
+from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import PyMongoError
 
-_answering: set[str] = set()
+from .. import database
+
+log = logging.getLogger("uvicorn.error")
+RENEW_SECONDS = 10
 
 
-def is_answering(user_id: str) -> bool:
-    return user_id in _answering
-
-
-@contextmanager
-def one_at_a_time(user_id: str) -> Iterator[None]:
+@asynccontextmanager
+async def one_at_a_time(db: AsyncDatabase, user_id: str) -> AsyncIterator[None]:
     """Refuses while the coach is still answering this person."""
-    if user_id in _answering:
+    claim_id = str(uuid4())
+    if not await database.claim_answer(db, user_id, claim_id):
         raise HTTPException(409, "The coach is still answering your last message.")
-    _answering.add(user_id)
+    renewing = asyncio.create_task(_keep_renewing(db, user_id, claim_id))
     try:
         yield
     finally:
-        _answering.discard(user_id)
+        renewing.cancel()
+        try:
+            await database.end_claim(db, user_id, claim_id)
+        except PyMongoError as error:  # it runs out by itself
+            log.warning("Could not end an answer's claim: %s", error)
+
+
+async def _keep_renewing(db: AsyncDatabase, user_id: str, claim_id: str) -> None:
+    while True:
+        await asyncio.sleep(RENEW_SECONDS)
+        try:
+            await database.renew_claim(db, user_id, claim_id)
+        except PyMongoError as error:
+            log.warning("Could not renew an answer's claim: %s", error)

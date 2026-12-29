@@ -1,6 +1,7 @@
 """Reading and saving. Every function takes the user's ID, so one person's data
 can't be reached through another's."""
 
+from .answering import claim_answer, end_claim, is_answering, renew_claim
 from .connection import connect, ensure_indexes
 from .errors import NotAllowed
 from .logins import create_login, delete_login, get_login
@@ -25,11 +26,13 @@ __all__ = [
     "add_report",
     "add_spending",
     "check_off",
+    "claim_answer",
     "connect",
     "create_login",
     "delete_account",
     "delete_login",
     "delete_message",
+    "end_claim",
     "ensure_indexes",
     "get_active_plan",
     "get_current_plans",
@@ -39,10 +42,12 @@ __all__ = [
     "get_profile",
     "get_shown_draft",
     "get_user",
+    "is_answering",
     "nth_latest_sent",
     "propose_plan",
     "recent_messages",
     "recent_reports",
+    "renew_claim",
     "save_plan",
     "set_ai_consent",
     "set_timezone",
