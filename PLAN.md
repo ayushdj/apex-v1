@@ -21,8 +21,9 @@ and the plan is saved only after you say yes. You then tick off each exercise.
 5. [x] App pages, with endpoints for the plan, check marks and chat history
 6. [x] Tests, including that users can't see each other's data
 
-## Launch on the App Store (approved December 28, 2026)
-V1 stays as it is. These steps add what Apple requires and what real users need.
+## Putting V1 online (approved December 28, 2026)
+V1 is finished when the server is online and the app works with it. The App Store
+launch is part of V2, and its steps carry on from these numbers.
 "You" marks what only Ayush can do.
 
 1. [x] **Permanent database.** Accounts and plans are kept in Atlas, so they
@@ -64,28 +65,6 @@ V1 stays as it is. These steps add what Apple requires and what real users need.
      Atlas Flex, which has daily ones ($8 to $30 a month).
    - You: create the AWS stack, which starts its cost, choose a web address and add
      the secrets. The steps are in README.md, under "Put the server online".
-6. [ ] **Sign in with Apple.** Apple requires a private option next to Google.
-   Deleting an account must also cancel its Apple sign-in.
-   You: join the Apple Developer Program ($99 a year). Start early, since approval
-   can take time.
-7. [ ] **Google sign-in for everyone.** You: publish the consent screen in Google
-   Cloud, which needs the privacy policy link.
-8. [ ] **Real iPhone, then TestFlight.** Test on your phone, then with a few
-   friends for at least one full training week, and fix what they find.
-9. [ ] **App Store page.** Name, description, screenshots, privacy answers, age
-   rating, and a demo account for Apple's reviewers.
-   You: approve the text and the privacy policy.
-10. [ ] **Submit.** Keep the server running during the review. You: press Submit.
-
-To decide:
-- **Name:** check that "Apex" is available before step 6. The bundle ID
-  `com.ayushdj.apex` can't change once the app is on the App Store.
-- **Price:** free at first is simplest. Charging means adding Apple's in-app
-  purchases.
-- **Minimum age**, which affects the age rating and the privacy policy.
-
-Apple's rules were checked on December 28, 2026. Check them again before step 9:
-https://developer.apple.com/app-store/review/guidelines/
 
 ## V2
 - Trusted sources in MongoDB, an import job, Atlas Vector Search and a
@@ -146,6 +125,70 @@ production before anyone uses it.
 
 To decide: the version numbers, how urgent fixes are released, and whether to try each
 version on a separate test server first.
+
+### Logging
+Today each pod's log can only be read on the machine with `kubectl logs`, and it's gone
+once the pod is replaced. V2 sends the logs of every pod to Grafana Cloud, where they can
+be searched in one place and outlive the pods and the machine.
+
+1. The pods keep writing their logs as they do now.
+2. Grafana Alloy, a small collector running as one more pod, reads the logs of both.
+3. It sends them over https to Grafana Cloud, which stores them.
+4. You search the logs and see dashboards on Grafana's website.
+5. Grafana emails you when errors go up, the AI service or database fails, or the monthly
+   AI budget is nearly used up.
+
+**Why Grafana Cloud:**
+
+| | Grafana Cloud (chosen) | Grafana on our machine | Amazon CloudWatch |
+|---|---|---|---|
+| Who runs it | Grafana | We do | AWS |
+| If our machine fails | Logs are safe | Logs can be lost with it | Logs are safe |
+| Load on our machine | The collector only | Collector, storage and website, too much for 2 GB | A small agent |
+| Cost | Free up to 50 GB of logs a month, kept 14 days | No fee, but likely a bigger machine | Pay for what is stored |
+| Tied to AWS | No | No | Yes |
+
+**Before any log leaves the machine:**
+- Keep people's words and training details out of the logs. Two lines can hold some
+  today: failed checks on a draft plan (`agent/loop.py`) and the start of an unexpected
+  answer from the AI service (`agent/llm.py`).
+- Give each request an ID, so one request can be followed without naming the person.
+- Name Grafana in the privacy policy and the App Store privacy answers if the logs can
+  still be linked to a person, for example by internet address.
+- Keep the Grafana key in AWS Parameter Store, like the other secrets, and only let it
+  add logs.
+- Check that the collector fits in the machine's memory next to a rolling update.
+
+To decide: whether 14 days is long enough. Keeping logs for 30 days starts at $19 a month.
+Prices were checked on December 29, 2026.
+
+### App Store launch
+Starts once V2's deployment and logging work, so that releases are planned and errors
+send an alert before real users arrive. "You" marks what only Ayush can do.
+
+6. [ ] **Sign in with Apple.** Apple requires a private option next to Google.
+   Deleting an account must also cancel its Apple sign-in.
+   You: join the Apple Developer Program ($99 a year). Start early, since approval
+   can take time.
+7. [ ] **Google sign-in for everyone.** You: publish the consent screen in Google
+   Cloud, which needs the privacy policy link.
+8. [ ] **Real iPhone, then TestFlight.** Test on your phone, then with a few
+   friends for at least one full training week, and fix what they find.
+9. [ ] **App Store page.** Name, description, screenshots, privacy answers, age
+   rating, and a demo account for Apple's reviewers.
+   You: approve the text and the privacy policy.
+10. [ ] **Submit.** Keep the server running during the review. You: press Submit.
+
+To decide:
+- **Features:** which of the V2 features above must be ready before the launch.
+- **Name:** check that "Apex" is available before step 6. The bundle ID
+  `com.ayushdj.apex` can't change once the app is on the App Store.
+- **Price:** free at first is simplest. Charging means adding Apple's in-app
+  purchases.
+- **Minimum age**, which affects the age rating and the privacy policy.
+
+Apple's rules were checked on December 28, 2026. Check them again before step 9:
+https://developer.apple.com/app-store/review/guidelines/
 
 ## Decisions
 - **Model:** OpenRouter, starting with `qwen/qwen4-35b-a3b`. Step 2 was tested on
