@@ -76,6 +76,29 @@ launch is part of V2, and its steps carry on from these numbers.
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
 
+### Free and paid
+The basic coach is free. A subscription pays for coaching that keeps adapting.
+
+| Free | Paid |
+|---|---|
+| Chat with the coach, up to a small daily limit | A much higher message limit |
+| One active weekly plan | Next week's plan drafted automatically |
+| Check marks and saved plans | Plans that adjust to what was actually done |
+| | Apple Watch and health data |
+| | Meals, once built |
+
+- **Never paid:** safety advice about pain or health, privacy choices, deleting an
+  account, and plans someone has already saved.
+- **When:** launch free, and add the subscription once automatic and adapting plans work.
+- **First:** ask the TestFlight testers which of these they would pay for.
+- **What it takes:** Apple's in-app purchases, a server check of who has paid, and
+  separate message limits for free and paid.
+- **Covering the costs:** Apex is estimated to cost up to $950 a year. At $4.99 a month,
+  with Apple keeping 15% (its small business rate, which you apply for), that takes about
+  19 subscribers.
+
+To decide: the price, the free message limit, and whether there is a free trial.
+
 ### Deployment
 In V1, every merge to `main` goes straight to production. V2 separates publishing a
 version from releasing it, so releases can follow a schedule, such as every quarter.
@@ -183,8 +206,7 @@ To decide:
 - **Features:** which of the V2 features above must be ready before the launch.
 - **Name:** check that "Apex" is available before step 6. The bundle ID
   `com.ayushdj.apex` can't change once the app is on the App Store.
-- **Price:** free at first is simplest. Charging means adding Apple's in-app
-  purchases.
+- **Price:** the plan is to launch free. See "Free and paid" above.
 - **Minimum age**, which affects the age rating and the privacy policy.
 
 Apple's rules were checked on December 28, 2026. Check them again before step 9:
