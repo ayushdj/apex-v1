@@ -1,0 +1,18 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import Field
+
+from .common import Document, Model, Text, now
+
+
+class SignIn(Model):
+    provider: Literal["google"]
+    provider_id: Text
+
+
+class User(Document):
+    name: str
+    email: Text
+    sign_ins: list[SignIn] = Field(min_length=1)
+    created_at: datetime = Field(default_factory=now)

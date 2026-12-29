@@ -1,0 +1,120 @@
+"""Runs the tools the model asks for."""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from pydantic import ValidationError
+from pymongo.asynchronous.database import AsyncDatabase
+
+from .. import database
+from ..models import WEEKDAYS, Plan, PlanDay, ProfileFields, WeekDraft, WeekPlan
+from .checks import find_problems, find_surprises
+from .context import without_ids
+
+
+@dataclass
+class Reply:
+    text: str
+    draft: Plan | None = None  # a new draft, to show with the text
+    saved: Plan | None = None  # a plan that was saved this turn
+
+
+def _outline(week: WeekPlan) -> dict:
+    return without_ids(week.model_dump(include={"week_start", "days"}))
+
+
+async def _fill_in_week(
+    db: AsyncDatabase, user_id: str, draft: WeekDraft, newest: Plan | None
+) -> WeekPlan:
+    """Adds the days the model left out, from the version it is changing."""
+    dates = {
+        name: draft.week_start + timedelta(days=i) for i, name in enumerate(WEEKDAYS)
+    }
+    days = {
+        dates[d.day]: PlanDay(date=dates[d.day], sessions=d.sessions)
+        for d in draft.days
+    }
+    if len(days) != len(draft.days):
+        raise database.NotAllowed("Each day can appear only once.")
+    if not newest or newest.week_start != draft.week_start:
+        newest = await database.get_shown_draft(db, user_id)
+    if not newest or newest.week_start != draft.week_start:
+        newest = await database.get_active_plan(db, user_id, draft.week_start)
+    if newest:
+        days = {d.date: d for d in newest.days} | days
+    elif missing := [name for name in WEEKDAYS if dates[name] not in days]:
+        raise database.NotAllowed(f"A new week needs all 7 days. Missing: {missing}")
+    return WeekPlan(
+        week_start=draft.week_start,
+        summary=draft.summary,
+        days=[days[date] for date in sorted(days)],
+    )
+
+
+async def run_tool(
+    db: AsyncDatabase, user_id: str, timezone: str, call: dict, reply: Reply
+) -> dict:
+    """Runs one tool. Problems go back to the model so it can fix them."""
+    name = call["function"]["name"]
+    try:
+        args = json.loads(call["function"].get("arguments") or "{}")
+        if not isinstance(args, dict):
+            return {"error": "Arguments must be a JSON object."}
+
+        if name == "update_profile":
+            # Models often send null for "no change", so don't let it erase facts.
+            given = {k: v for k, v in args.items() if v is not None}
+            await database.update_profile(
+                db, user_id, ProfileFields.model_validate(given)
+            )
+            return {"ok": True}
+
+        if name == "propose_plan":
+            draft = WeekDraft.model_validate(without_ids(args))
+            week = await _fill_in_week(db, user_id, draft, reply.draft)
+            waiting = reply.draft or await database.get_shown_draft(db, user_id)
+            if waiting and _outline(waiting) == _outline(week):
+                return {
+                    "error": "Nothing changed, so there is no new draft. The last "
+                    "one is still waiting. Just answer the user."
+                }
+            profile = await database.set_timezone(db, user_id, timezone)
+            today = datetime.now(ZoneInfo(timezone)).date()
+            if problems := find_problems(week, profile, today):
+                return {"error": "Draft not created. Fix these.", "problems": problems}
+            reply.draft = await database.propose_plan(db, user_id, week)
+            result = {
+                "ok": True,
+                "status": "Draft created, NOT saved. The app will show it under "
+                "your reply. Ask whether to save it.",
+            }
+            if surprises := find_surprises(week, profile):
+                result["check"] = surprises
+                result["status"] += (
+                    " Unless the user asked for the differences in `check`, fix them "
+                    "now by calling propose_plan again."
+                )
+            return result
+
+        if name == "save_plan":
+            draft = await database.get_shown_draft(db, user_id)
+            if not draft or reply.draft:
+                return {
+                    "error": "Not saved. There is no draft the user has seen and "
+                    "approved. Show them the draft and wait for their answer."
+                }
+            reply.saved = await database.save_plan(db, user_id, draft.id)
+            return {"ok": True, "status": "Saved. It is now their active plan."}
+
+        return {"error": f"There is no tool called {name}."}
+    except json.JSONDecodeError as error:
+        return {"error": f"Arguments weren't valid JSON: {error}"}
+    except ValidationError as error:
+        problems = [
+            f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()
+        ]
+        return {"error": "Invalid arguments. Fix these.", "problems": problems[:10]}
+    except database.NotAllowed as error:
+        return {"error": str(error)}
