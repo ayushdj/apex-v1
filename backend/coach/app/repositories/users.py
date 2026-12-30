@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
@@ -37,6 +39,14 @@ async def set_ai_consent(db: AsyncDatabase, user_id: str, allowed: bool) -> None
     """Records whether their messages and details may go to the AI service."""
     change = {"$set": {"aiConsentAt": now()}} if allowed else {"$unset": {"aiConsentAt": ""}}
     await db.users.update_one({"_id": user_id}, change)
+
+
+async def set_last_active(db: AsyncDatabase, user_id: str, unless_since: datetime) -> None:
+    """Records that they are using the app now, unless that was recorded recently."""
+    await db.users.update_one(
+        {"_id": user_id, "lastActiveAt": {"$not": {"$gt": unless_since}}},
+        {"$set": {"lastActiveAt": now()}},
+    )
 
 
 async def delete_account(db: AsyncDatabase, user_id: str) -> None:

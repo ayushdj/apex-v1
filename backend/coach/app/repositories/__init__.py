@@ -35,6 +35,7 @@ from .users import (
     get_or_create_google_user,
     get_user,
     set_ai_consent,
+    set_last_active,
 )
 
 __all__ = [
@@ -73,6 +74,7 @@ __all__ = [
     "recent_reports",
     "renew_claim",
     "set_ai_consent",
+    "set_last_active",
     "set_timezone",
     "spent_this_month",
     "update_profile",

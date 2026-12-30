@@ -17,3 +17,4 @@ class User(Document):
     sign_ins: list[SignIn] = Field(min_length=1)
     created_at: datetime = Field(default_factory=now)
     ai_consent_at: datetime | None = None  # when they agreed to share data with the AI
+    last_active_at: datetime | None = None  # when they last used the app, within an hour
