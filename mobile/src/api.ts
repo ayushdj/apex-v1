@@ -1,4 +1,4 @@
-/** Everything the app asks the server. The types match backend/app/models. */
+/** Everything the app asks the server. The types match backend/coach/app/models. */
 
 const URL = process.env.EXPO_PUBLIC_API_URL;
 

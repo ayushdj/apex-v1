@@ -22,7 +22,7 @@ configMapGenerator:
       - MONGODB_DB=prod
       - LLM_BASE_URL=https://openrouter.ai/api/v1
       - LLM_MODEL=qwen/qwen4-35b-a3b
-      # As in backend/.env. The server won't start while this is empty.
+      # As in backend/coach/.env. The server won't start while this is empty.
       - GOOGLE_CLIENT_IDS=
       - SIGN_IN_DAYS=30
       # Shown in the app and the privacy policy. The server won't start without it.

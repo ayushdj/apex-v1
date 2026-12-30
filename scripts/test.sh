@@ -6,6 +6,6 @@ cd "$(dirname "$0")/../mobile"
 npm install --no-audit --no-fund --silent
 npm run --silent check
 npm test --silent
-cd ../backend
-bash ../scripts/install.sh
-bash ../scripts/with-temp-db.sh .venv/bin/python -m pytest "$@"
+cd ../backend/coach
+bash ../../scripts/install.sh
+bash ../../scripts/with-temp-db.sh .venv/bin/python -m pytest "$@"

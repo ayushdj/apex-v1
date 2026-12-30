@@ -38,7 +38,7 @@ launch is part of V2, and its steps carry on from these numbers.
    - A privacy policy, drafted for you to approve and put online, with a link to it
      and a contact address in the app
    - A way to report a bad answer. `scripts/reports.sh` shows them.
-   - You, before step 7: in `backend/app/api/privacy.html`, fill in who runs Apex and
+   - You, before step 7: in `backend/coach/app/services/privacy.html`, fill in who runs Apex and
      the date, confirm the minimum age (the draft says 18) and remove the draft
      notice. Choose a contact address for `CONTACT_EMAIL`.
 4. [x] **Limits.** Every message costs money, so there are limits per person
@@ -283,5 +283,8 @@ https://developer.apple.com/app-store/review/guidelines/
 - **Signing in:** Google proves who someone is, then the server gives the device
   its own random token. Only a hash of it is stored, and signing out deletes it.
   People are matched by Google's permanent ID, never by email.
+- **Backend folders:** each service has its own folder in `backend/`, split into resources
+  (the API), services (the logic), agents (one folder each) and repositories (the
+  database). `coach` is the only one so far, and another can be added beside it.
 - **App:** Expo phone app with a Python backend. It uses Expo 55, the newest
   version that works with Xcode 26.2.

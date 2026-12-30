@@ -5,7 +5,7 @@ See [PLAN.md](PLAN.md) for the scope and build order.
 
 ## Run the app in the iPhone simulator
 
-You need Xcode, Node and Docker, and `backend/.env` filled in (see Backend below).
+You need Xcode, Node and Docker, and `backend/coach/.env` filled in (see Backend below).
 
 1. Create an "iOS" client in the
    [Google Cloud console](https://console.cloud.google.com/auth/clients) with the
@@ -43,46 +43,58 @@ database that is deleted afterwards. It never calls a model or Google:
 
 For the app alone, run `npm test` and `npm run check` in `mobile/`.
 
-`backend/tests/api/test_privacy.py` checks that users can't see or change each
+`backend/coach/tests/resources/test_privacy.py` checks that users can't see or change each
 other's data. It fails when a new page isn't covered, so add new ones there.
 
 ## Backend
 
     backend/
-      app/
-        agent/              The coach
-          loop.py             Talks to the model until it answers the user
-          prompt.md           The coach's instructions
-          context.py          What the model is told each turn
-          tools.py            The three tools, as described to the model
-          run_tool.py         Runs the tools
-          checks.py           Rules every draft must pass, such as a rest day
-          llm.py              Calls the model
-        database/           Reading and saving, one file per collection
-          connection.py       Connection and uniqueness rules
-          plans.py            Includes the approval check
-          ...
-        models/             The seven data formats, one file each
-          common.py           Shared building blocks
-          ...
-        api/                The web server, built with FastAPI
-          main.py             Starts the server and handles failures
-          chat.py             Sending messages, the chat history and reports
-          limits.py           Messages per person, and spending per month
-          answering.py        One answer at a time for each person
-          plans.py            Saved plans and check marks
-          auth.py             Signing in and out
-          account.py          Who is signed in, AI permission, deleting everything
-          privacy.html        The privacy policy, shown at /privacy
-          google.py           Checks sign-ins with Google
-          dependencies.py     The database, model and user for each request
-        chat.py             Terminal chat
-        sign_in.py          Browser sign-in, for trying the API
-        config.py           Settings from the environment
-      tests/
+      coach/              The one service so far, with its own Dockerfile and packages
+        app/
+          main.py             Creates the FastAPI app
+          resources/          The API, one file per path
+            auth.py             /auth: signing in and out
+            me.py               /me: who is signed in, AI permission, deleting everything
+            chat.py             /chat: sending messages and the chat history
+            reports.py          /reports: bad answers
+            plans.py            /plans: saved weeks
+            checks.py           /checks: check marks
+            privacy.py          /privacy: the privacy policy
+            errors.py           Turns refusals and failures into status codes
+            dependencies.py     The database, model and user for each request
+          agents/             The AI agents, one folder each
+            llm.py              Calls the model. Shared by every agent
+            planner/            The coach people chat with
+              loop.py             Talks to the model until it answers the user
+              prompt.md           The coach's instructions
+              context.py          What the model is told each turn
+              tools.py            The three tools, as described to the model
+              run_tool.py         Runs the tools
+              rules.py            Rules every draft must pass, such as a rest day
+          services/           The business logic, one file per path, and:
+            answering.py        One answer at a time for each person
+            limits.py           Messages per person, and spending per month
+            messages.py         Adding to someone's chat
+            google.py           Checks sign-ins with Google
+            errors.py           Reasons a request can be refused
+          repositories/       Reading from and writing to MongoDB, one file per collection
+            connection.py       Connection and uniqueness rules
+            ...
+          models/             The data formats, one file each
+          commands/           Terminal chat and other things run from scripts/
+          config.py           Settings from the environment
+        tests/
     scripts/                Commands to run, listed below
 
-Chat in the terminal. Copy `backend/.env.example` to `backend/.env` and add an
+A request goes one way: resource, then service, then repository. For example, a check mark
+goes through `resources/checks.py`, `services/checks.py` and `repositories/logs.py`.
+For a chat message, the service starts an agent, which reads and saves through services
+and repositories. `tests/test_layers.py` fails if a layer reaches into one it shouldn't.
+
+To add an agent, give it a folder in `agents/`. To add a second service, put it beside
+`coach/` with the same layout.
+
+Chat in the terminal. Copy `backend/coach/.env.example` to `backend/coach/.env` and add an
 OpenRouter key first. If `MONGODB_URI` is empty, it uses a temporary database:
 
     bash scripts/chat.sh
@@ -96,7 +108,7 @@ Every request except `/health`, `/privacy` and signing in needs a token. To get 
 1. Create a "Web application" client in the
    [Google Cloud console](https://console.cloud.google.com/auth/clients), with the
    JavaScript origins `http://localhost` and `http://localhost:8001`. Put its
-   client ID in `GOOGLE_CLIENT_IDS` in `backend/.env`. No client secret is needed.
+   client ID in `GOOGLE_CLIENT_IDS` in `backend/coach/.env`. No client secret is needed.
 2. With the API running, run `bash scripts/sign-in.sh` in a second terminal, open
    http://localhost:8001 and sign in. The token is printed in the terminal.
 3. At http://127.0.0.1:8000/docs, choose **Authorize** and paste the token.
@@ -112,13 +124,13 @@ Read the answers people reported:
 
     bash scripts/reports.sh
 
-Set up the real database, once `backend/.env` is filled in:
+Set up the real database, once `backend/coach/.env` is filled in:
 
     bash scripts/setup-db.sh
 
 ## Put the server online
 
-Docker packages the server (`backend/Dockerfile`) and Kubernetes runs it (`deploy/`).
+Docker packages the server (`backend/coach/Dockerfile`) and Kubernetes runs it (`deploy/`).
 The package holds no `.env` file, settings or secrets.
 
     deploy/
@@ -150,7 +162,7 @@ Setting it up, once:
 2. **Prepare the database and AI key.** In Atlas, create a database user that can only
    read and write `prod`, and under Network Access allow the stack's
    `IpAddress` output. In OpenRouter, create a new key with a spending limit. Don't
-   reuse the ones in `backend/.env`.
+   reuse the ones in `backend/coach/.env`.
 3. **Save the two secrets.** In AWS Systems Manager > Parameter Store, add
    `/apex/MONGODB_URI` and `/apex/OPENROUTER_API_KEY`, both of type SecureString.
    They go from there to the server and never through GitHub.
@@ -183,15 +195,15 @@ cluster, then:
     kubectl apply -k deploy
     kubectl -n apex rollout status deployment/apex-server
 
-For minikube, first run `docker build -t apex-server:1 backend` and
+For minikube, first run `docker build -t apex-server:1 backend/coach` and
 `minikube image load apex-server:1`. Then open http://localhost:8080/health after:
 
     kubectl -n apex port-forward service/apex-server 8080:80
 
 ### Package versions
 
-`backend/requirements.lock` holds the exact package versions, so production runs
-what was tested. To update them, run this in `backend`, then run every test:
+`backend/coach/requirements.lock` holds the exact package versions, so production runs
+what was tested. To update them, run this in `backend/coach`, then run every test:
 
     .venv/bin/pip install -U --upgrade-strategy eager -r requirements-dev.txt
     { echo "# The exact versions that were tested. To update them, see README.md."; .venv/bin/pip freeze; } > requirements.lock

@@ -36,8 +36,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: bash scripts/install.sh
-      - run: bash ../scripts/with-temp-db.sh .venv/bin/python -m pytest
-        working-directory: backend
+      - run: bash ../../scripts/with-temp-db.sh .venv/bin/python -m pytest
+        working-directory: backend/coach
 
   deploy:
     needs: [test-app, test-server]
@@ -79,7 +79,7 @@ jobs:
           # Running the same version again uses the image that is already there.
           if ! aws ecr describe-images --repository-name apex-server --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
             aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE%%/*}"
-            docker build -t "$IMAGE" backend
+            docker build -t "$IMAGE" backend/coach
             docker push "$IMAGE"
           fi
 
