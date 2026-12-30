@@ -91,8 +91,20 @@ coach can then base its advice on them and say where it came from.
 4. The model calls `search_guidelines` with a question, such as "strength training for
    beginners over 50".
 5. The server finds the few closest passages and gives them to the model with their source.
-6. The coach answers from them, and the app shows the source with a link. If nothing fits,
-   the coach says so and never makes up a source.
+6. The coach answers from them, and the app shows the source with a link.
+
+**When it looks something up:** the model decides, whenever it thinks a source could
+improve its answer or plan. The person doesn't have to ask. Its rules give examples:
+- **Look it up:** how often to train, how much rest is needed, how to add weight safely,
+  or drafting a plan for someone who mentions a bad back.
+- **No need:** changes to the person's own week, such as moving a workout, and small talk.
+
+Each lookup takes time and one of the 8 model calls a message may use, so the rules also
+set a limit, such as two per message.
+
+**If nothing fits,** the coach says it found no trusted source and suggests checking with a
+professional: a doctor or physiotherapist about pain or health, or a qualified trainer
+about training. It doesn't guess an answer or make up a source.
 
 **What goes in:** published guidelines on activity, strength, recovery, and pain or injury
 warning signs. Start with a few good ones, such as the US Physical Activity Guidelines.
@@ -115,7 +127,9 @@ exactly by person and date, so they need no meaning-based search.
   including the US guidelines, before importing it.
 - **Safety:** the sources support the pain and health rules and never replace them.
 - **Testing:** write about 20 real questions with the passage each should find, and check
-  that answers match their sources before turning this on.
+  that answers match their sources before turning this on. Include questions that no
+  source covers, which should lead to a professional. Also check that
+  the model looks things up when it should, and not when it needn't.
 
 To decide: the first sources, and who reviews them, ideally a qualified trainer or
 physiotherapist.
