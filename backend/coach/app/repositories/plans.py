@@ -32,7 +32,7 @@ async def get_active_plan(
 async def get_active_plans_from(
     db: AsyncDatabase, user_id: str, week_start: date
 ) -> list[Plan]:
-    """The active plans for this week and later ones, in order."""
+    """The active plans for a week and later ones, in order."""
     cursor = db.plans.find(
         {
             "userId": user_id,
@@ -49,6 +49,21 @@ async def get_active_plan_with_session(
     return await _find_plan(
         db, {"userId": user_id, "status": "active", "days.sessions.id": session_id}
     )
+
+
+async def get_saved_versions(
+    db: AsyncDatabase, user_id: str, first: date, last: date
+) -> list[Plan]:
+    """Every plan the user has saved for the weeks from first to last, including ones
+    they replaced since. Oldest first."""
+    cursor = db.plans.find(
+        {
+            "userId": user_id,
+            "weekStart": {"$gte": first.isoformat(), "$lte": last.isoformat()},
+            "approvedAt": {"$exists": True},
+        }
+    ).sort([("weekStart", 1), ("version", 1)])
+    return [Plan.model_validate(d) async for d in cursor]
 
 
 async def get_newest_version(

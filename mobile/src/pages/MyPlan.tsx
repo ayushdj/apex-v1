@@ -30,7 +30,8 @@ type Props = {
 
 export function MyPlan({ api, onAccount, onChat, onError, refresh }: Props) {
   const [weeks, setWeeks] = useState<PlannedWeek[] | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null); // a week's first day
+  // A week's first day, and the day it was chosen, since weeks get new names over time.
+  const [chosen, setChosen] = useState<{ week: string; on: string } | null>(null);
   const [today, setToday] = useState(getToday);
   const [pulled, setPulled] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +58,10 @@ export function MyPlan({ api, onAccount, onChat, onError, refresh }: Props) {
     load();
   }, [load, refresh]);
 
-  const week = weeks?.find((w) => w.plan.weekStart === chosen) ?? weeks?.[0];
+  const isOver = (w: PlannedWeek) => w.plan.days[6].date < today;
+  const week =
+    (chosen?.on === today && weeks?.find((w) => w.plan.weekStart === chosen.week)) ||
+    (weeks?.find((w) => !isOver(w)) ?? weeks?.at(-1));
 
   function toggle(check: Check) {
     if (!week) return;
@@ -151,7 +155,7 @@ export function MyPlan({ api, onAccount, onChat, onError, refresh }: Props) {
                 key={w.plan._id}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                onPress={() => setChosen(w.plan.weekStart)}
+                onPress={() => setChosen({ week: w.plan.weekStart, on: today })}
                 style={[s.week, selected && { backgroundColor: colors.ink }]}
               >
                 <Text style={[s.weekText, selected && { color: colors.white }]}>
@@ -160,6 +164,16 @@ export function MyPlan({ api, onAccount, onChat, onError, refresh }: Props) {
               </Pressable>
             );
           })}
+        </View>
+      )}
+
+      {weeks.every(isOver) && (
+        <View style={{ gap: 14 }}>
+          <Text style={s.heading}>No plan for this week yet</Text>
+          <Text style={s.quiet}>
+            Tick off anything you did last week, then ask your coach for the next one.
+          </Text>
+          <Button title="Go to Chat" onPress={onChat} />
         </View>
       )}
 
@@ -198,7 +212,12 @@ export function MyPlan({ api, onAccount, onChat, onError, refresh }: Props) {
         />
       )}
       {earlier.length > 0 && (
-        <Days title="Earlier this week" days={earlier} checks={checks} onToggle={toggle} />
+        <Days
+          title={current ? 'Earlier this week' : undefined}
+          days={earlier}
+          checks={checks}
+          onToggle={toggle}
+        />
       )}
     </ScrollView>
   );

@@ -20,13 +20,17 @@ async def saved_plan(db, user_id, start=MONDAY):
     return await plans.save_plan(db, user_id, plan.id)
 
 
-async def test_this_week_and_later_weeks_are_listed(db, people):
+async def test_last_week_and_later_weeks_are_listed(db, people):
     me, other = people
-    for weeks in (1, 0, -1):
+    for weeks in (1, 0, -1, -2):
         await saved_plan(db, me.user_id, MONDAY + timedelta(weeks=weeks))
     for today in (MONDAY, MONDAY + timedelta(days=6)):
         res = await me.get("/plans", params={"today": str(today)})
-        assert [w["plan"]["weekStart"] for w in res.json()] == ["2026-12-28", "2027-01-04"]
+        assert [w["plan"]["weekStart"] for w in res.json()] == [
+            "2026-12-21",
+            "2026-12-28",
+            "2027-01-04",
+        ]
     assert (await other.get("/plans", params={"today": str(MONDAY)})).json() == []
 
 
@@ -54,6 +58,15 @@ async def test_check_and_uncheck(db, people):
     await me.delete(f"/checks/{lift.id}", params=squat)
     await me.delete(f"/checks/{dance.id}")
     assert await checks() == []
+
+
+async def test_last_week_can_still_be_ticked(db, people):
+    me, _ = people
+    dance = (await saved_plan(db, me.user_id)).days[1].sessions[0]
+    a_week_later = {"today": str(MONDAY + timedelta(weeks=1))}
+    assert (await me.put(f"/checks/{dance.id}")).status_code == 204
+    [found] = (await me.get("/plans", params=a_week_later)).json()
+    assert found["checks"] == [{"sessionId": dance.id, "exerciseId": None}]
 
 
 async def test_history_shows_each_draft_as_it_is_now(db, people):

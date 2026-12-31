@@ -9,17 +9,18 @@ from ..models import Log, Plan, WeekPlan
 from .errors import NotAllowed
 
 
-async def get_current_weeks(
+async def get_recent_weeks(
     db: AsyncDatabase, user_id: str, today: date
 ) -> list[tuple[Plan, list[Log]]]:
-    """The saved plans for this week and later ones, in order, with their check marks."""
-    monday = today - timedelta(days=today.weekday())
+    """The saved plans for last week and later ones, in order, with their check marks.
+    Last week is there so that its last days can still be ticked."""
+    last_monday = today - timedelta(days=today.weekday() + 7)
     return [
         (
             plan,
             await repositories.get_logs(db, user_id, plan.days[0].date, plan.days[-1].date),
         )
-        for plan in await repositories.get_active_plans_from(db, user_id, monday)
+        for plan in await repositories.get_active_plans_from(db, user_id, last_monday)
     ]
 
 

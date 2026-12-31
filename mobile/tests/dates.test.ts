@@ -25,10 +25,11 @@ test.each([
   [28, 'This week', 'Next week'], // Monday
   [31, 'This week', 'Next week'],
   [34, 'This week', 'Next week'], // Sunday
-  [35, 'Week of Dec 28', 'This week'], // the Monday after
+  [35, 'Last week', 'This week'], // the Monday after
+  [42, 'Week of Dec 28', 'Last week'],
 ])('weeks are named from today (December %i)', (day, first, second) => {
   at(2026, 12, day);
   expect(weekName('2026-12-28')).toBe(first);
   expect(weekName('2027-01-04')).toBe(second);
-  expect(weekName('2027-01-18')).toBe('Week of Jan 18');
+  expect(weekName('2027-01-25')).toBe('Week of Jan 25');
 });

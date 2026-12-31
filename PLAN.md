@@ -68,12 +68,35 @@ launch is part of V2, and its steps carry on from these numbers.
 
 ## V2
 - Trusted sources the coach can look things up in (RAG). See below.
-- Adjusting the plan based on what was actually done
+- [x] Adjusting the plan based on what was actually done. See below.
 - Syncing health data, such as Apple Watch workouts
 - Automatic weekly plans: a weekly job drafts next week from the check marks and
   health data. The user still approves it before it becomes active.
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
+
+### Adjusting plans
+Built before the server goes online, since it needs nothing from AWS. When someone asks for
+a new week, the coach sees what they ticked in the last four weeks, asks how it felt, and
+drafts from that. They still approve every plan.
+
+| What happened | Next week |
+|---|---|
+| All ticked, and it felt fine | One small step up, about 5 lb or 2.5 kg |
+| All ticked, but it was hard | Same weight |
+| Some exercises not ticked | Same weight for those |
+| The same day is often left | The coach suggests another day |
+| A whole week missed | Same weights, with nothing added to catch up |
+| Two weeks or more missed | About 10% lighter |
+| Something hurt | The pain rules apply, and nothing goes up |
+
+- **Limit:** the server refuses a weight that goes up by more than 10% or one step,
+  whichever is more, unless the person gave the number.
+- **Not ticked isn't missed:** people forget, so the coach asks. Today, later days and days
+  before the plan was saved never count as missed.
+- **Late ticks:** My Plan also shows last week.
+- **Before the launch:** have a qualified trainer review these steps. They come from general
+  training knowledge.
 
 ### Trusted sources (RAG)
 Today the coach answers from the AI model's own knowledge and cites nothing. In V2 it

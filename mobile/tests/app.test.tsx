@@ -342,6 +342,48 @@ describe('my plan', () => {
     expect(await row(/Chest press/)).toBeOnTheScreen();
   });
 
+  test('last week can be ticked late, and this week is still shown first', async () => {
+    const last = { plan: makePlan('2026-12-21'), checks: [] };
+    server.people.ada.weeks = [last, { plan: makePlan(MONDAY), checks: [] }];
+    await openSignedIn();
+    await press('My Plan', 'tab');
+    expect(await screen.findByRole('header', { name: 'Monday' })).toBeOnTheScreen();
+    await press('Last week');
+    expect(await screen.findByRole('header', { name: 'Last week' })).toBeOnTheScreen();
+    expect(screen.queryByText('No plan for this week yet')).toBeNull();
+    expect(screen.queryByText('Earlier this week')).toBeNull();
+    await user.press(await row(/^Dance class/));
+    await waitFor(() =>
+      expect(last.checks).toEqual([{ sessionId: 'dance-2026-12-21', exerciseId: null }]),
+    );
+  });
+
+  test('with only last week saved, it says to plan this one', async () => {
+    server.people.ada.weeks = [{ plan: makePlan('2026-12-21'), checks: [] }];
+    await openSignedIn();
+    await press('My Plan', 'tab');
+    expect(await screen.findByText('No plan for this week yet')).toBeOnTheScreen();
+    expect(await row(/^Dance class/)).toBeOnTheScreen();
+    await press('Go to Chat');
+    expect(await screen.findByRole('header', { name: 'Chat' })).toBeOnTheScreen();
+  });
+
+  test('a chosen week is forgotten the next day', async () => {
+    jest.setSystemTime(new Date(2027, 0, 3, 9)); // Sunday
+    server.people.ada.weeks = [
+      { plan: makePlan(MONDAY), checks: [] },
+      { plan: makePlan(NEXT_MONDAY), checks: [] },
+    ];
+    await openSignedIn();
+    await press('My Plan', 'tab');
+    await press('Next week');
+    await press('This week');
+    jest.setSystemTime(new Date(2027, 0, 4, 9));
+    await press('Chat', 'tab');
+    await press('My Plan', 'tab');
+    expect(await screen.findByRole('header', { name: 'Monday' })).toBeOnTheScreen();
+  });
+
   test('a rest day says what is next', async () => {
     jest.setSystemTime(new Date(2026, 11, 29, 9)); // Tuesday
     server.people.ada.weeks = [{ plan: makePlan(MONDAY), checks: [] }];

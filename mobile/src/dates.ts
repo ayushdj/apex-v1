@@ -23,11 +23,12 @@ export const weekday = (day: string) =>
 export const monthDay = (day: string, month: 'short' | 'long' = 'short') =>
   toDate(day).toLocaleDateString('en-US', { month, day: 'numeric' });
 
-/** "This week", "Next week", or its dates. */
+/** "Last week", "This week", "Next week", or its dates. */
 export function weekName(weekStart: string): string {
   const now = today();
-  if (weekStart <= now && now < addDays(weekStart, 7)) return 'This week';
-  const nextWeek = addDays(now, 7);
-  if (weekStart <= nextWeek && nextWeek < addDays(weekStart, 7)) return 'Next week';
+  const isIn = (day: string) => weekStart <= day && day < addDays(weekStart, 7);
+  if (isIn(now)) return 'This week';
+  if (isIn(addDays(now, 7))) return 'Next week';
+  if (isIn(addDays(now, -7))) return 'Last week';
   return `Week of ${monthDay(weekStart)}`;
 }

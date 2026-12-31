@@ -27,6 +27,7 @@ from .plans import (
     get_newest_version,
     get_plan,
     get_plans,
+    get_saved_versions,
 )
 from .profiles import get_profile, set_timezone, update_profile
 from .reports import add_report, recent_reports
@@ -68,6 +69,7 @@ __all__ = [
     "get_plan",
     "get_plans",
     "get_profile",
+    "get_saved_versions",
     "get_user",
     "has_written_since",
     "is_answering",

@@ -74,6 +74,7 @@ other's data. It fails when a new page isn't covered, so add new ones there.
           services/           The business logic, one file per path, and:
             answering.py        One answer at a time for each person
             limits.py           Messages per person, and spending per month
+            progress.py         What someone did in the last four weeks
             messages.py         Adding to someone's chat
             activity.py         Who uses Apex, and how many people do
             google.py           Checks sign-ins with Google

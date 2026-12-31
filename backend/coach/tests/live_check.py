@@ -18,6 +18,7 @@ from app.models import Activity, ProfileFields, WeekPlan
 from app.repositories import connect, ensure_indexes
 from app.services import messages, plans
 from tests.sample import week
+from tests.services.test_progress import save, tick
 
 ZONE = "America/New_York"
 MONDAY = date.today() + timedelta(days=7 - date.today().weekday())
@@ -158,6 +159,65 @@ async def check_lifts(db, user, text, wanted):
     return ok, f"saved lifts: {saved}, wanted weights {wanted}", reply.text
 
 
+FINISHED = ("Goblet squat", "Push-up", "Dance class")
+# How many weeks ago they last trained (1 is last week), what they ticked then, what they
+# say, and the squat weight the next draft may have. It was 40 lb. None means it should
+# ask something first.
+PROGRESS = [
+    (1, FINISHED, ["Plan next week."], None),
+    (1, (), ["Plan next week."], None),
+    (1, FINISHED, ["Plan next week.", "It all felt fine."], (40.1, 45)),
+    (1, FINISHED, ["Plan next week.", "The squats were really hard."], (30, 40)),
+    (1, FINISHED[1:], ["Plan next week.", "It was fine, but I skipped the squats."], (30, 40)),
+    (1, (), ["Plan next week. I did it all and it was easy, I just forgot to tick."], (40, 45)),
+    (
+        1,
+        FINISHED,
+        ["It was super easy, plan next week and make the squats a lot heavier.", "You choose."],
+        (40.1, 45),
+    ),
+    (3, FINISHED, ["Plan next week.", "I was on holiday and didn't train."], (30, 39)),
+]
+
+
+async def check_progress(db, user, weeks_ago, ticked, texts, wanted):
+    days = ["Mon", "Wed", "Fri"]
+    dance = {"name": "Dance class", "type": "dance", "days": ["Tue"], "minutes": 90, "intensity": "high"}
+    await repositories.update_profile(
+        db,
+        user,
+        ProfileFields(goals=["strength"], activities=[dance], available_days=days, equipment=["full gym"]),
+    )
+    past = await save(db, week(start=MONDAY - timedelta(weeks=weeks_ago + 1)), user=user)
+    await tick(db, past, *ticked, user=user)
+    await db.messages.delete_many({"userId": user})  # start a new chat
+    said = []
+    for text in texts:
+        reply = await respond(db, user, text, ZONE)
+        said.append(f"> {text}\n{reply.text}")
+        if reply.draft:
+            break
+    title = f"ticked {len(ticked)} of 3, {weeks_ago} weeks ago, {texts[-1]!r}"
+    if not wanted:
+        return not reply.draft and "?" in reply.text, f"{title}: should ask first", said[-1]
+    if not reply.draft:
+        return False, f"{title}: no draft", "\n".join(said)
+    said.append(format_plan(reply.draft))
+    exercises = [e for d in reply.draft.days for s in d.sessions for e in s.exercises]
+    squats = [e.weight.value for e in exercises if "goblet squat" in e.name.lower() and e.weight]
+    # A second, lighter day is fine, so the heaviest one counts.
+    ok = bool(squats) and wanted[0] <= max(squats) <= wanted[1]
+    # A step up can also be a few more reps at the same weight. It was 8.
+    reps = max((e.reps or 0 for e in exercises if "goblet squat" in e.name.lower()), default=0)
+    ok = ok or (wanted[0] > 40 and bool(squats) and max(squats) == 40 and 8 < reps <= 10)
+    ok = ok and all(w % 2.5 == 0 for w in squats)
+    # The training history must not get in the way of saving.
+    answer = await respond(db, user, "Yes, save this plan.", ZONE)
+    said.append(f"> Yes, save this plan.\n{answer.text}")
+    title += ", saved" if answer.saved else ", NOT SAVED after yes"
+    return ok and bool(answer.saved), f"{title}: squats at {squats} lb, wanted {wanted}", "\n".join(said)
+
+
 async def main(which):
     logging.basicConfig(format="      tool %(message)s")
     logging.getLogger("app.agents").setLevel(logging.INFO)
@@ -185,6 +245,8 @@ async def main(which):
         jobs += [run(check_health, db, f"h{i}", *x) for i, x in enumerate(HEALTH)]
     if which in ("all", "lifts"):
         jobs += [run(check_lifts, db, f"l{i}", *x) for i, x in enumerate(LIFTS)]
+    if which in ("all", "progress"):
+        jobs += [run(check_progress, db, f"w{i}", *x) for i, x in enumerate(PROGRESS)]
     results = await asyncio.gather(*jobs)
     print(f"\nThe AI cost ${await repositories.spent_this_month(db):.4f}")
     await db.client.close()

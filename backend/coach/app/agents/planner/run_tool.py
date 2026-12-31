@@ -21,8 +21,9 @@ from ...models import (
 )
 from ...services.errors import NotAllowed
 from ...services.plans import get_shown_draft, propose_plan, save_plan
+from ...services.progress import Progress, exercise_key, get_progress
 from .context import HISTORY, without_ids
-from .rules import find_problems, find_surprises
+from .rules import find_early_raises, find_jumps, find_problems, find_surprises
 
 
 @dataclass
@@ -32,11 +33,23 @@ class Reply:
     saved: Plan | None = None  # a plan that was saved this turn
 
 
-async def _numbers_given(db: AsyncDatabase, user_id: str) -> set[float]:
-    """Every number in the user's recent messages."""
+NUMBER = r"\d+(?:\.\d+)?"
+
+
+async def _said(db: AsyncDatabase, user_id: str) -> str:
+    """The user's recent messages."""
     recent = await repositories.recent_messages(db, user_id, HISTORY)
-    said = " ".join(m.text for m in recent if m.role == "user")
-    return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", said)}
+    return " ".join(m.text for m in recent if m.role == "user")
+
+
+def _numbers(said: str) -> set[float]:
+    return {float(n) for n in re.findall(NUMBER, said)}
+
+
+def _weights(said: str) -> set[tuple[float, str]]:
+    """Only numbers with a unit, so that "60 minutes" isn't taken for 60 lb."""
+    found = re.findall(rf"({NUMBER})[\s-]*(lb|pound|kg|kilo)", said.lower())
+    return {(float(n), "lb" if unit in ("lb", "pound") else "kg") for n, unit in found}
 
 
 def _guessed_lifts(
@@ -54,8 +67,11 @@ def _guessed_lifts(
 EQUIPMENT = {"barbell", "dumbbell", "cable", "machine", "kettlebell"}
 
 
-def _mark_estimates(week: WeekPlan, profile: Profile, given: set[float]) -> None:
-    """A weight is an estimate unless it is based on something the user told us."""
+def _mark_estimates(
+    week: WeekPlan, profile: Profile, given: set[float], progress: Progress
+) -> None:
+    """A weight is an estimate unless it is based on something the user told us, or on
+    a weight they ticked."""
     known = {
         word
         for x in profile.current_lifts
@@ -65,7 +81,10 @@ def _mark_estimates(week: WeekPlan, profile: Profile, given: set[float]) -> None
     for day in week.days:
         for session in day.sessions:
             for e in session.exercises:
-                if e.weight and not known & set(e.name.lower().split()):
+                lift = progress.lifts.get(exercise_key(e.name))
+                if e.weight and lift and lift.done and lift.done.weight:
+                    e.weight.is_estimate = False
+                elif e.weight and not known & set(e.name.lower().split()):
                     e.weight.is_estimate |= e.weight.value not in given
 
 
@@ -119,7 +138,7 @@ async def run_tool(
             if guessed := _guessed_lifts(
                 fields,
                 await repositories.get_profile(db, user_id),
-                await _numbers_given(db, user_id),
+                _numbers(await _said(db, user_id)),
             ):
                 return {
                     "error": "Not saved. The user never gave these weights. Send the "
@@ -134,7 +153,9 @@ async def run_tool(
             draft = WeekDraft.model_validate(without_ids(args))
             week = await _fill_in_week(db, user_id, draft, reply.draft)
             profile = await repositories.set_timezone(db, user_id, timezone)
-            _mark_estimates(week, profile, await _numbers_given(db, user_id))
+            progress = await get_progress(db, user_id, timezone)
+            said = await _said(db, user_id)
+            _mark_estimates(week, profile, _numbers(said), progress)
             waiting = reply.draft or await get_shown_draft(db, user_id)
             if waiting and _outline(waiting) == _outline(week):
                 return {
@@ -142,7 +163,13 @@ async def run_tool(
                     "one is still waiting. Just answer the user."
                 }
             today = datetime.now(ZoneInfo(timezone)).date()
-            if problems := find_problems(week, profile, today):
+            problems = find_problems(week, profile, today)
+            if jumps := find_jumps(week, profile, progress, _weights(said)):
+                problems += jumps + [
+                    "If the user asked for one of these weights, ask them for the "
+                    "number with lb or kg."
+                ]
+            if problems:
                 return {"error": "Draft not created. Fix these.", "problems": problems}
             reply.draft = await propose_plan(db, user_id, week)
             result = {
@@ -150,7 +177,8 @@ async def run_tool(
                 "status": "Draft created, NOT saved. The app will show it under "
                 "your reply. Ask whether to save it.",
             }
-            if surprises := find_surprises(week, profile):
+            surprises = find_surprises(week, profile)
+            if surprises := surprises + find_early_raises(week, progress, today):
                 result["check"] = surprises
                 result["status"] += (
                     " Unless the user asked for the differences in `check`, fix them "

@@ -24,7 +24,7 @@ class PlannedWeek(Model):
 
 @router.get("/plans")
 async def plans(today: date, db: Db, user_id: UserId) -> list[PlannedWeek]:
-    """The saved plan for the week that `today` is in, and any later ones, in order.
+    """The saved plans for the week before `today`'s, that week, and any later ones, in order.
 
     `today` is the date where the user is, which the server can't know.
     """
@@ -33,5 +33,5 @@ async def plans(today: date, db: Db, user_id: UserId) -> list[PlannedWeek]:
             plan=plan,
             checks=[Check(session_id=x.session_id, exercise_id=x.exercise_id) for x in logs],
         )
-        for plan, logs in await service.get_current_weeks(db, user_id, today)
+        for plan, logs in await service.get_recent_weeks(db, user_id, today)
     ]
