@@ -4,7 +4,7 @@ database."""
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal, get_args
 from uuid import uuid4
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
     AfterValidator,
@@ -26,6 +26,11 @@ def now() -> datetime:
     """The current time, at the millisecond precision MongoDB keeps."""
     t = datetime.now(timezone.utc)
     return t.replace(microsecond=t.microsecond // 1000 * 1000)
+
+
+def local_now(timezone: str) -> datetime:
+    """The current time where someone is."""
+    return now().astimezone(ZoneInfo(timezone))
 
 
 def _known_timezone(name: str) -> str:

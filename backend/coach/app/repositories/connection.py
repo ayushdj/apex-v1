@@ -46,5 +46,6 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
         [("userId", ASCENDING), ("messageId", ASCENDING)], unique=True
     )
     # Fast lookups.
+    await db.plans.create_index([("weekStart", ASCENDING), ("status", ASCENDING)])
     await db.logs.create_index([("userId", ASCENDING), ("date", ASCENDING)])
     await db.messages.create_index([("userId", ASCENDING), ("createdAt", DESCENDING)])

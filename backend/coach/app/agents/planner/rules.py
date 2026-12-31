@@ -119,6 +119,20 @@ def find_jumps(
     return list(problems.values())
 
 
+def find_raises(week: WeekPlan, progress: Progress) -> list[str]:
+    """Weights above the last ones, for when nobody has said how those felt."""
+    problems = {}
+    for name, key, weight in _weights(week):
+        lift = progress.lifts.get(key)
+        last = [e.weight for e in (lift.done, lift.left) if e and e.weight] if lift else []
+        if last and weight.value > max(_convert(w, weight.unit) for w in last) + 0.01:
+            problems[key] = (
+                f"{name} goes up, but they haven't said how this week felt. Repeat the "
+                "last weight."
+            )
+    return list(problems.values())
+
+
 def find_early_raises(week: WeekPlan, progress: Progress, today: date) -> list[str]:
     """Weights that go up though the ticks don't support it. The user may have said
     they did the work, so the draft is allowed, but the agent is told to check."""

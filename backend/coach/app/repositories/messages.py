@@ -50,6 +50,11 @@ async def last_message_with_draft(db: AsyncDatabase, user_id: str) -> Message | 
     return Message.model_validate(doc) if doc else None
 
 
+async def was_shown(db: AsyncDatabase, user_id: str, plan_id: str) -> bool:
+    """Whether a message has shown them this draft."""
+    return await db.messages.find_one({"userId": user_id, "planId": plan_id}) is not None
+
+
 async def has_written_since(db: AsyncDatabase, user_id: str, time: datetime) -> bool:
     found = await db.messages.find_one(
         {"userId": user_id, "role": "user", "createdAt": {"$gt": time}}

@@ -5,13 +5,13 @@ A tick means "done as planned". The lack of one only means "not ticked": people 
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 from pymongo.asynchronous.database import AsyncDatabase
 
 from .. import repositories
-from ..models import Exercise, Log, Plan, Session
+from ..models import Exercise, Log, Plan, Session, local_now
 
 WEEKS = 4  # before this one
 
@@ -123,7 +123,7 @@ def _find_lifts(weeks: list[WeekReview]) -> dict[frozenset[str], Lift]:
 
 async def get_progress(db: AsyncDatabase, user_id: str, timezone: str) -> Progress:
     zone = ZoneInfo(timezone)
-    today = datetime.now(zone).date()
+    today = local_now(timezone).date()
     monday = today - timedelta(days=today.weekday())
     first = monday - timedelta(weeks=WEEKS)
     versions: dict[date, list[Plan]] = defaultdict(list)

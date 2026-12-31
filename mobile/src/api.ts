@@ -58,6 +58,7 @@ export type Me = {
   name: string;
   email: string;
   aiConsent: boolean; // messages and details may go to the AI service
+  weeklyPlans: boolean; // the coach drafts their next week every Sunday
   contactEmail: string;
 };
 export type ReportReason = 'unsafe' | 'wrong' | 'offensive' | 'other';
@@ -118,6 +119,8 @@ export function connect(token: string) {
     deleteAccount: () => request<void>('DELETE', '/me', token),
     allowAi: (allowed: boolean) =>
       request<void>(allowed ? 'PUT' : 'DELETE', '/me/ai-consent', token),
+    setWeeklyPlans: (on: boolean) =>
+      request<void>(on ? 'PUT' : 'DELETE', '/me/weekly-plans', token),
     report: (messageId: string, reason: ReportReason) =>
       request<void>('POST', '/reports', token, { messageId, reason }),
     history: (before?: string) =>

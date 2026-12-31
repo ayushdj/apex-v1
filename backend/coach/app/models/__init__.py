@@ -1,7 +1,7 @@
 """The things Apex stores, one file each."""
 
 from .active_count import ActiveCount
-from .common import WEEKDAYS, now
+from .common import WEEKDAYS, local_now, now
 from .log import Log
 from .login import Login
 from .message import Message
@@ -29,5 +29,6 @@ __all__ = [
     "User",
     "WeekDraft",
     "WeekPlan",
+    "local_now",
     "now",
 ]

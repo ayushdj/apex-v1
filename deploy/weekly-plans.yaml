@@ -1,0 +1,46 @@
+# Drafts next week for each person on Sunday afternoon, where they are. It is Sunday
+# afternoon or evening somewhere from 02:00 UTC on Sunday to 12:00 UTC on Monday.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: apex-weekly-plans
+spec:
+  schedule: "10 * * * 0,1" # every hour on Sundays and Mondays
+  timeZone: Etc/UTC
+  startingDeadlineSeconds: 1800
+  concurrencyPolicy: Forbid # a slow run finishes before the next
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # the next hour tries again
+      activeDeadlineSeconds: 10800
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: draft
+              image: apex-server
+              command: [python, -m, app.commands.weekly_plans]
+              envFrom:
+                - configMapRef:
+                    name: apex-settings
+                - secretRef:
+                    name: apex-secrets
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]

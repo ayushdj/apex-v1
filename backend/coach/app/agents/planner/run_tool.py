@@ -3,8 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, time, timedelta
 
 from pydantic import ValidationError
 from pymongo.asynchronous.database import AsyncDatabase
@@ -18,12 +17,19 @@ from ...models import (
     ProfileFields,
     WeekDraft,
     WeekPlan,
+    local_now,
 )
 from ...services.errors import NotAllowed
 from ...services.plans import get_shown_draft, propose_plan, save_plan
 from ...services.progress import Progress, exercise_key, get_progress
 from .context import HISTORY, without_ids
-from .rules import find_early_raises, find_jumps, find_problems, find_surprises
+from .rules import (
+    find_early_raises,
+    find_jumps,
+    find_problems,
+    find_raises,
+    find_surprises,
+)
 
 
 @dataclass
@@ -120,15 +126,31 @@ async def _fill_in_week(
     )
 
 
+async def _has_written_this_week(db: AsyncDatabase, user_id: str, today: datetime) -> bool:
+    monday = today.date() - timedelta(days=today.weekday())
+    start = datetime.combine(monday, time(), today.tzinfo)
+    return await repositories.has_written_since(db, user_id, start)
+
+
 async def run_tool(
-    db: AsyncDatabase, user_id: str, timezone: str, call: dict, reply: Reply
+    db: AsyncDatabase,
+    user_id: str,
+    timezone: str,
+    call: dict,
+    reply: Reply,
+    only_week: date | None = None,
 ) -> dict:
-    """Runs one tool. Problems go back to the model so it can fix them."""
+    """Runs one tool. Problems go back to the model so it can fix them.
+
+    With `only_week`, the person isn't there: the model may only draft that week."""
     name = call["function"]["name"]
     try:
         args = json.loads(call["function"].get("arguments") or "{}")
         if not isinstance(args, dict):
             return {"error": "Arguments must be a JSON object."}
+
+        if only_week and name != "propose_plan":
+            return {"error": "Only propose_plan can be used now. The person isn't here."}
 
         if name == "update_profile":
             # Models often send null for "no change", so don't let it erase facts.
@@ -151,6 +173,8 @@ async def run_tool(
 
         if name == "propose_plan":
             draft = WeekDraft.model_validate(without_ids(args))
+            if only_week and draft.week_start != only_week:
+                raise NotAllowed(f"Only the week that starts {only_week} can be drafted now.")
             week = await _fill_in_week(db, user_id, draft, reply.draft)
             profile = await repositories.set_timezone(db, user_id, timezone)
             progress = await get_progress(db, user_id, timezone)
@@ -162,8 +186,11 @@ async def run_tool(
                     "error": "Nothing changed, so there is no new draft. The last "
                     "one is still waiting. Just answer the user."
                 }
-            today = datetime.now(ZoneInfo(timezone)).date()
+            here = local_now(timezone)
+            today = here.date()
             problems = find_problems(week, profile, today)
+            if only_week and not await _has_written_this_week(db, user_id, here):
+                problems += find_raises(week, progress)
             if jumps := find_jumps(week, profile, progress, _weights(said)):
                 problems += jumps + [
                     "If the user asked for one of these weights, ask them for the "

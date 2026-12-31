@@ -5,9 +5,8 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app import repositories
-from app.models import WeekPlan
+from app.models import WeekPlan, common
 from app.services import checks, messages, plans
-from app.services import progress as service
 from app.services.progress import exercise_key, get_progress
 from tests.sample import week
 
@@ -21,12 +20,8 @@ def today(monkeypatch):
     """Sets the date, at noon in New York."""
 
     def set_today(day):
-        class Clock(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc).astimezone(tz)
-
-        monkeypatch.setattr(service, "datetime", Clock)
+        time = datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc)
+        monkeypatch.setattr(common, "now", lambda: time)
 
     set_today(MONDAY)
     return set_today

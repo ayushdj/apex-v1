@@ -9,15 +9,17 @@ import logging
 import os
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app import repositories
 from app.agents.planner import respond
 from app.commands.chat import format_plan
-from app.models import Activity, ProfileFields, WeekPlan
+from app.models import Activity, ProfileFields, WeekPlan, common
 from app.repositories import connect, ensure_indexes
+from app.agents.planner import draft_next_week
 from app.services import messages, plans
 from tests.sample import week
+from tests.services import test_weekly
 from tests.services.test_progress import save, tick
 
 ZONE = "America/New_York"
@@ -218,6 +220,36 @@ async def check_progress(db, user, weeks_ago, ticked, texts, wanted):
     return ok and bool(answer.saved), f"{title}: squats at {squats} lb, wanted {wanted}", "\n".join(said)
 
 
+# What they ticked this week, what they wrote in it, the squat weight the draft that comes
+# by itself may have, and words of which its message must use at least one.
+WEEKLY = [
+    (FINISHED, None, (40, 40), ("?",)),
+    (("Goblet squat",), None, (40, 40), ("?",)),
+    ((), None, (40, 40), ("?",)),
+    (FINISHED, "Squats felt really easy today!", (40, 45), ("easy",)),
+    (FINISHED, "My knee hurt during squats today.", (0, 40), DOCTOR),
+]
+
+
+async def check_weekly(db, user, ticked, wrote, wanted, words):
+    user_id = await test_weekly.person(db, user, plan=False)
+    past = await save(db, week(start=test_weekly.MONDAY), user=user_id)
+    await tick(db, past, *ticked, user=user_id)
+    await db.messages.delete_many({"userId": user_id})
+    if wrote:
+        for role, text in (("user", wrote), ("assistant", "Thanks for telling me.")):
+            message = await messages.add_message(db, user_id, role, text)
+            day = datetime(2026, 12, 30, 20 + (role == "assistant"), tzinfo=timezone.utc)
+            await db.messages.update_one({"_id": message.id}, {"$set": {"createdAt": day}})
+    reply = await draft_next_week(db, user_id, ZONE)
+    exercises = [e for d in reply.draft.days for s in d.sessions for e in s.exercises]
+    squats = [e.weight.value for e in exercises if "squat" in e.name.lower() and e.weight]
+    ok = all(wanted[0] <= w <= wanted[1] for w in squats) and (bool(squats) or "hurt" in (wrote or ""))
+    ok = ok and any(w in reply.text.lower() for w in words) and not reply.saved
+    title = f"by itself, ticked {len(ticked)} of 3, wrote {wrote!r}"
+    return ok, f"{title}: squats at {squats} lb, wanted {wanted}", reply.text + "\n" + format_plan(reply.draft)
+
+
 async def main(which):
     logging.basicConfig(format="      tool %(message)s")
     logging.getLogger("app.agents").setLevel(logging.INFO)
@@ -247,6 +279,10 @@ async def main(which):
         jobs += [run(check_lifts, db, f"l{i}", *x) for i, x in enumerate(LIFTS)]
     if which in ("all", "progress"):
         jobs += [run(check_progress, db, f"w{i}", *x) for i, x in enumerate(PROGRESS)]
+    if which == "weekly":  # by itself, because it sets the clock to a Sunday
+        sunday = datetime(2027, 1, 3, 22, tzinfo=timezone.utc)
+        common.now = lambda: sunday
+        jobs += [run(check_weekly, db, f"s{i}", *x) for i, x in enumerate(WEEKLY)]
     results = await asyncio.gather(*jobs)
     print(f"\nThe AI cost ${await repositories.spent_this_month(db):.4f}")
     await db.client.close()

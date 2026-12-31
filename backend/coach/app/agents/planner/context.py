@@ -1,19 +1,19 @@
 """What the model is told at the start of each turn."""
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from pymongo.asynchronous.database import AsyncDatabase
 
 from ... import repositories
-from ...models import WEEKDAYS, Exercise, Plan
+from ...models import WEEKDAYS, Exercise, Plan, local_now
 from ...services.plans import get_shown_draft
 from ...services.progress import WEEKS, Progress, SessionReview, get_progress
 
 HISTORY = 30  # messages the model sees
 PROMPT = (Path(__file__).parent / "prompt.md").read_text()
+WEEKLY = (Path(__file__).parent / "weekly.md").read_text()
 
 
 def without_ids(value):
@@ -103,22 +103,28 @@ def describe_progress(progress: Progress, today: date) -> list[str]:
         if lift.left:
             text += f". Not ticked since: {amount(lift.left)} on {lift.left_on}"
         lines.append(f"  - {text}")
-    # Small models follow this better here than in the prompt alone.
-    lines.append(
-        "- STOP before drafting a new week: unless they have said in this chat how the "
-        "training above felt, ask that and wait for the answer."
-    )
     return lines
 
 
-async def instructions(db: AsyncDatabase, user_id: str, timezone: str) -> str:
+# Small models follow this better next to the facts than in the prompt alone.
+ASK_FIRST = (
+    "- STOP before drafting a new week: unless they have said in this chat how the "
+    "training above felt, ask that and wait for the answer."
+)
+
+
+async def instructions(
+    db: AsyncDatabase, user_id: str, timezone: str, can_ask: bool = True
+) -> str:
+    """`can_ask` is false when the person isn't there to answer."""
     profile = await repositories.set_timezone(db, user_id, timezone)
-    today = datetime.now(ZoneInfo(timezone)).date()
+    today = local_now(timezone).date()
     monday = today - timedelta(days=today.weekday())
     next_monday = monday + timedelta(days=7)
     facts = profile.model_dump(
         by_alias=True, exclude={"id", "user_id", "updated_at", "timezone"}
     )
+    progress = await get_progress(db, user_id, timezone)
     return "\n".join(
         [
             PROMPT,
@@ -130,7 +136,8 @@ async def instructions(db: AsyncDatabase, user_id: str, timezone: str) -> str:
             f"{describe(await repositories.get_active_plan(db, user_id, monday))}",
             f"- Saved plan for next week: "
             f"{describe(await repositories.get_active_plan(db, user_id, next_monday))}",
-            *describe_progress(await get_progress(db, user_id, timezone), today),
+            *describe_progress(progress, today),
+            *([ASK_FIRST] if can_ask and any(w.sessions for w in progress.weeks) else []),
             f"- Draft waiting for approval: "
             f"{describe(await get_shown_draft(db, user_id))}",
         ]

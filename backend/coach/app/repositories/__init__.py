@@ -17,6 +17,7 @@ from .messages import (
     last_message_with_draft,
     nth_latest_sent,
     recent_messages,
+    was_shown,
 )
 from .plans import (
     activate,
@@ -28,6 +29,7 @@ from .plans import (
     get_plan,
     get_plans,
     get_saved_versions,
+    people_with_active_plan,
 )
 from .profiles import get_profile, set_timezone, update_profile
 from .reports import add_report, recent_reports
@@ -39,6 +41,8 @@ from .users import (
     get_user,
     set_ai_consent,
     set_last_active,
+    set_weekly_plans,
+    start_weekly_try,
 )
 
 __all__ = [
@@ -75,6 +79,7 @@ __all__ = [
     "is_answering",
     "last_message_with_draft",
     "nth_latest_sent",
+    "people_with_active_plan",
     "recent_messages",
     "recent_active_counts",
     "recent_reports",
@@ -83,6 +88,9 @@ __all__ = [
     "set_ai_consent",
     "set_last_active",
     "set_timezone",
+    "set_weekly_plans",
     "spent_this_month",
+    "start_weekly_try",
     "update_profile",
+    "was_shown",
 ]

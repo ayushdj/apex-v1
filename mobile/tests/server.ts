@@ -9,6 +9,7 @@ type Person = {
   weeks: PlannedWeek[];
   answering: boolean;
   aiConsent: boolean;
+  weeklyPlans: boolean;
   reports: { messageId: string; reason: string }[];
 };
 
@@ -18,6 +19,7 @@ const person = (name: string): Person => ({
   weeks: [],
   answering: false,
   aiConsent: true,
+  weeklyPlans: true,
   reports: [],
 });
 
@@ -80,6 +82,7 @@ export class Server {
           name: me.name,
           email: `${token}@example.com`,
           aiConsent: me.aiConsent,
+          weeklyPlans: me.weeklyPlans,
           contactEmail: 'help@example.com',
         },
       ];
@@ -90,6 +93,10 @@ export class Server {
     }
     if (call.endsWith('/me/ai-consent')) {
       me.aiConsent = call.startsWith('PUT');
+      return [204, null];
+    }
+    if (call.endsWith('/me/weekly-plans')) {
+      me.weeklyPlans = call.startsWith('PUT');
       return [204, null];
     }
     if (call === 'POST /reports') {

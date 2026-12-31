@@ -149,6 +149,7 @@ async def test_nothing_i_do_changes_someone_elses_data(db, pair):
     assert res.status_code == 502
     assert (await me.delete("/me/ai-consent")).status_code == 204
     assert (await me.put("/me/ai-consent")).status_code == 204
+    assert (await me.delete("/me/weekly-plans")).status_code == 204
     assert (await me.post("/auth/sign-out")).status_code == 204
 
     assert await everything_stored(db, other.user_id) == before

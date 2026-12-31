@@ -67,6 +67,7 @@ other's data. It fails when a new page isn't covered, so add new ones there.
             planner/            The coach people chat with
               loop.py             Talks to the model until it answers the user
               prompt.md           The coach's instructions
+              weekly.md           What it's told when it drafts a week by itself
               context.py          What the model is told each turn
               tools.py            The three tools, as described to the model
               run_tool.py         Runs the tools
@@ -75,6 +76,7 @@ other's data. It fails when a new page isn't covered, so add new ones there.
             answering.py        One answer at a time for each person
             limits.py           Messages per person, and spending per month
             progress.py         What someone did in the last four weeks
+            weekly.py           Drafts everyone's next week on Sundays
             messages.py         Adding to someone's chat
             activity.py         Who uses Apex, and how many people do
             google.py           Checks sign-ins with Google
@@ -118,7 +120,7 @@ Every request except `/health`, `/privacy` and signing in needs a token. To get 
 The terminal chat needs no sign-in. Only this computer can reach the server for now.
 
 Check how the real model behaves, such as not saving when you say "no". Run this
-after changing the model or `prompt.md`:
+after changing the model, `prompt.md` or `weekly.md`:
 
     bash scripts/live-check.sh
 
@@ -130,6 +132,11 @@ See how many people used Apex each day and week. Once the server is online, Kube
 counts them every night (`deploy/active-counts.yaml`). Days are in UTC:
 
     bash scripts/active-users.sh
+
+Draft next week for everyone it is time for: Sunday from 4 pm, where they are. Once the
+server is online, Kubernetes does this every hour (`deploy/weekly-plans.yaml`):
+
+    bash scripts/weekly-plans.sh
 
 Set up the real database, once `backend/coach/.env` is filled in:
 

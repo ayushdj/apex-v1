@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
@@ -39,6 +39,33 @@ async def set_ai_consent(db: AsyncDatabase, user_id: str, allowed: bool) -> None
     """Records whether their messages and details may go to the AI service."""
     change = {"$set": {"aiConsentAt": now()}} if allowed else {"$unset": {"aiConsentAt": ""}}
     await db.users.update_one({"_id": user_id}, change)
+
+
+async def set_weekly_plans(db: AsyncDatabase, user_id: str, wanted: bool) -> None:
+    await db.users.update_one({"_id": user_id}, {"$set": {"weeklyPlans": wanted}})
+
+
+async def start_weekly_try(db: AsyncDatabase, user_id: str, week: date, limit: int) -> bool:
+    """Counts one more try at drafting their next week. False if there were enough."""
+    day = week.isoformat()
+    same = {"$eq": ["$weeklyTries.week", day]}
+    changed = await db.users.update_one(
+        {
+            "_id": user_id,
+            "$or": [{"weeklyTries.week": {"$ne": day}}, {"weeklyTries.count": {"$lt": limit}}],
+        },
+        [
+            {
+                "$set": {
+                    "weeklyTries": {
+                        "week": day,
+                        "count": {"$cond": [same, {"$add": ["$weeklyTries.count", 1]}, 1]},
+                    }
+                }
+            }
+        ],
+    )
+    return changed.modified_count == 1
 
 
 async def set_last_active(

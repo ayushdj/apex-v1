@@ -7,6 +7,7 @@ resources:
   - namespace.yaml
   - server.yaml
   - active-counts.yaml
+  - weekly-plans.yaml
 
 # Which package to run. Use a new tag for every release.
 images:

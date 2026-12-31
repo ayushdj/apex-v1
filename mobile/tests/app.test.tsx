@@ -155,6 +155,19 @@ describe('account and privacy', () => {
     expect(screen.queryByLabelText('Message')).toBeNull();
   });
 
+  test('weekly plans can be turned off, and only show with AI coaching', async () => {
+    await openSignedIn();
+    await press('Account');
+    const weekly = await screen.findByLabelText('Weekly plans');
+    expect(weekly).toHaveProp('value', true);
+    await fireEvent(weekly, 'valueChange', false);
+    await waitFor(() => expect(server.people.ada.weeklyPlans).toBe(false));
+    await waitFor(() => expect(screen.getByLabelText('Weekly plans')).toHaveProp('value', false));
+    expect(server.people.ada.aiConsent).toBe(true);
+    await fireEvent(screen.getByLabelText('AI coaching'), 'valueChange', false);
+    await waitFor(() => expect(screen.queryByLabelText('Weekly plans')).toBeNull());
+  });
+
   test('asks again if it was turned off on another device', async () => {
     await openSignedIn();
     await screen.findByLabelText('Message');
@@ -237,6 +250,21 @@ describe('chat', () => {
     await press('Open My Plan');
     expect(await screen.findByRole('header', { name: 'Monday' })).toBeOnTheScreen();
     expect(await row(/Chest press/)).not.toBeChecked();
+  });
+
+  test('a draft that came by itself is there when the app opens, and can be saved', async () => {
+    const plan = makePlan(NEXT_MONDAY, 'draft');
+    server.say(server.people.ada, 'assistant', "Here's next week. How did this one feel?", plan);
+    server.onSend = (me, text) => {
+      server.say(me, 'user', text);
+      plan.status = 'active';
+      server.say(me, 'assistant', 'Saved.');
+    };
+    await openSignedIn();
+    expect(await screen.findByText(/How did this one feel/)).toBeOnTheScreen();
+    await press('Save this plan');
+    expect(await screen.findByText('Saved.')).toBeOnTheScreen();
+    expect(plan.status).toBe('active');
   });
 
   test('a message that could not be sent is given back', async () => {

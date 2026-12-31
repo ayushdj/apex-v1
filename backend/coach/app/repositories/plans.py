@@ -43,6 +43,12 @@ async def get_active_plans_from(
     return [Plan.model_validate(d) async for d in cursor]
 
 
+async def people_with_active_plan(db: AsyncDatabase, week_start: date) -> list[str]:
+    """The IDs of everyone with a saved plan for a week."""
+    match = {"weekStart": week_start.isoformat(), "status": "active"}
+    return [d["userId"] async for d in db.plans.find(match, {"userId": 1})]
+
+
 async def get_active_plan_with_session(
     db: AsyncDatabase, user_id: str, session_id: str
 ) -> Plan | None:

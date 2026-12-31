@@ -26,6 +26,7 @@ async def test_nothing_is_sent_to_the_ai_without_permission(db, people):
         "name": "me",
         "email": "me@example.com",
         "aiConsent": False,
+        "weeklyPlans": True,
         "contactEmail": "help@example.com",
     }
     assert (await me.post("/chat", json=HELLO)).status_code == 403
@@ -39,6 +40,18 @@ async def test_nothing_is_sent_to_the_ai_without_permission(db, people):
     assert (await me.post("/chat", json=HELLO)).status_code == 403
     assert len(script.seen) == 1
     assert len((await me.get("/chat")).json()["messages"]) == 2  # still readable
+
+
+async def test_weekly_plans_can_be_turned_off_and_on(people):
+    me, other = people
+
+    async def wanted(person):
+        return (await person.get("/me")).json()["weeklyPlans"]
+
+    assert (await me.delete("/me/weekly-plans")).status_code == 204
+    assert (await wanted(me), await wanted(other)) == (False, True)
+    assert (await me.put("/me/weekly-plans")).status_code == 204
+    assert await wanted(me) is True
 
 
 async def test_a_new_account_starts_without_permission(db):

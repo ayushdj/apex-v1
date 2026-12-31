@@ -18,12 +18,16 @@ export function AiConsent({ onAllow, busy }: { onAllow: () => void; busy: boolea
         injuries or health conditions you mention. Your name and email address aren't sent.
       </Text>
       <Text style={s.text}>
+        It also does this on Sundays, so your coach can draft your next week. You approve every plan
+        before it's saved.
+      </Text>
+      <Text style={s.text}>
         The coach can be wrong and isn't a doctor. Ask a professional about pain or a health
         condition.
       </Text>
       <Button title="Allow AI coaching" onPress={onAllow} disabled={busy} />
       <Text style={s.quiet}>
-        You can turn this off under Account. Saved plans work without it.
+        You can turn either off under Account. Saved plans work without them.
       </Text>
       <Link title="Privacy policy" to={privacyPolicy} />
     </View>

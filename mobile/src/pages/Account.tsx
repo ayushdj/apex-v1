@@ -82,8 +82,27 @@ export function Account({ api, me, onChanged, onClose, onSignOut, onDeleted, onE
               />
             </View>
             <Text style={s.quiet}>
-              Lets Apex send your messages, training details and plans to its AI service. When it's
-              off you can't chat, but saved plans still work.
+              Lets Apex send your messages, training details, plans and what you tick off to its AI
+              service. When it's off you can't chat, but saved plans still work.
+            </Text>
+          </View>
+        )}
+
+        {me?.aiConsent && (
+          <View style={{ gap: 6 }}>
+            <View style={s.row}>
+              <Text style={s.name}>Weekly plans</Text>
+              <Switch
+                accessibilityLabel="Weekly plans"
+                value={me.weeklyPlans}
+                disabled={busy}
+                trackColor={{ true: colors.green }}
+                onValueChange={(on) => run(() => api.setWeeklyPlans(on).then(onChanged))}
+              />
+            </View>
+            <Text style={s.quiet}>
+              On Sunday afternoons, your coach drafts next week from what you ticked off. It waits in
+              Chat until you save it.
             </Text>
           </View>
         )}

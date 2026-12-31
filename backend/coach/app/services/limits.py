@@ -25,7 +25,11 @@ async def check_limits(db: AsyncDatabase, user_id: str) -> None:
             f"You've reached the limit of {limit} messages in 24 hours. You can write "
             f"again {'within an hour' if hours == 1 else f'in about {hours} hours'}."
         )
+    await check_budget(db)
 
+
+async def check_budget(db: AsyncDatabase) -> None:
+    """Refuses to use the AI once the whole app has spent its share of the month."""
     budget = whole_number("MONTHLY_BUDGET_USD")
     spent = await repositories.spent_this_month(db)
     if spent >= budget:

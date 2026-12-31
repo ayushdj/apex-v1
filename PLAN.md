@@ -70,8 +70,7 @@ launch is part of V2, and its steps carry on from these numbers.
 - Trusted sources the coach can look things up in (RAG). See below.
 - [x] Adjusting the plan based on what was actually done. See below.
 - Syncing health data, such as Apple Watch workouts
-- Automatic weekly plans: a weekly job drafts next week from the check marks and
-  health data. The user still approves it before it becomes active.
+- [x] Automatic weekly plans. See below.
 - Session subtypes, such as running, cycling and swimming under cardio
 - Meals
 
@@ -97,6 +96,22 @@ drafts from that. They still approve every plan.
 - **Late ticks:** My Plan also shows last week.
 - **Before the launch:** have a qualified trainer review these steps. They come from general
   training knowledge.
+
+### Automatic weekly plans
+On Sunday from 4 pm, where the person is, the coach drafts their next week and leaves it in
+the chat with a short message. It becomes their plan only if they approve it.
+
+- **Who gets one:** people who allow AI coaching and have a saved plan for this week, but no
+  plan or draft for the next. Someone who ignores a draft gets no more until they save a
+  plan again, so people who have left cost nothing.
+- **Off switch:** "Weekly plans" in Account. It's on by default.
+- **What the job can't do:** save a plan, change a profile, draft another week, or raise a
+  weight for someone who hasn't written that week. The server refuses all four.
+- **How it runs:** Kubernetes starts it every hour on Sundays and Mondays (UTC), which covers
+  every time zone. If a draft fails, the next runs try again, up to 3 times a person.
+- **Cost:** it counts toward `MONTHLY_BUDGET_USD` and stops when that is used up.
+- **Later:** a notification when the draft is ready, which needs the Apple Developer
+  Program, and drafting from health data too.
 
 ### Trusted sources (RAG)
 Today the coach answers from the AI model's own knowledge and cites nothing. In V2 it
