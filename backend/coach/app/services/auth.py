@@ -6,16 +6,15 @@ from datetime import timedelta
 from hashlib import sha256
 
 from pymongo.asynchronous.database import AsyncDatabase
-from pymongo.errors import PyMongoError
 
 from .. import repositories
 from ..config import whole_number
 from ..models import Login, User, now
+from .activity import record_active
 from .errors import SignInFailed, SignInNeeded, Unavailable
 from .google import GoogleUnavailable, InvalidGoogleToken, verify_google_token
 
 log = logging.getLogger("uvicorn.error")
-ACTIVE_EVERY = timedelta(hours=1)  # how often to save when someone was last active
 
 
 def _hash(token: str) -> str:
@@ -50,10 +49,7 @@ async def signed_in_user_id(db: AsyncDatabase, token: str) -> str:
     login = await repositories.get_login(db, _hash(token))
     if not login:
         raise SignInNeeded
-    try:
-        await repositories.set_last_active(db, login.user_id, now() - ACTIVE_EVERY)
-    except PyMongoError as error:  # not worth failing their request for
-        log.warning("Could not save when someone was last active: %s", error)
+    await record_active(db, login.user_id)
     return login.user_id
 
 

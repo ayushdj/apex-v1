@@ -286,5 +286,8 @@ https://developer.apple.com/app-store/review/guidelines/
 - **Backend folders:** each service has its own folder in `backend/`, split into resources
   (the API), services (the logic), agents (one folder each) and repositories (the
   database). `coach` is the only one so far, and another can be added beside it.
+- **Active people:** each user record keeps when they last used the app. A nightly job
+  saves how many people were active that day and, on Mondays, that week. A week counts each
+  person once, so it isn't the sum of its days.
 - **App:** Expo phone app with a Python backend. It uses Expo 55, the newest
   version that works with Xcode 26.2.

@@ -18,3 +18,4 @@ class User(Document):
     created_at: datetime = Field(default_factory=now)
     ai_consent_at: datetime | None = None  # when they agreed to share data with the AI
     last_active_at: datetime | None = None  # when they last used the app, within an hour
+    active_before: datetime | None = None  # the last time before that day, in UTC

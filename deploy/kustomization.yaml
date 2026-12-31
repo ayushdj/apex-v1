@@ -6,6 +6,7 @@ namespace: apex
 resources:
   - namespace.yaml
   - server.yaml
+  - active-counts.yaml
 
 # Which package to run. Use a new tag for every release.
 images:

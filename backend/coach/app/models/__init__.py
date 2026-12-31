@@ -1,5 +1,6 @@
-"""The seven things Apex stores, one file each."""
+"""The things Apex stores, one file each."""
 
+from .active_count import ActiveCount
 from .common import WEEKDAYS, now
 from .log import Log
 from .login import Login
@@ -11,6 +12,7 @@ from .user import SignIn, User
 
 __all__ = [
     "WEEKDAYS",
+    "ActiveCount",
     "Activity",
     "Exercise",
     "Log",

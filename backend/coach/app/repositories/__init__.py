@@ -4,6 +4,7 @@ is allowed are in `services`.
 Every function about a person takes their ID, so one person's data can't be reached
 through another's."""
 
+from .active_counts import recent_active_counts, set_active_count
 from .answering import claim_answer, end_claim, is_answering, renew_claim
 from .connection import connect, ensure_indexes
 from .logins import add_login, delete_login, get_login
@@ -31,6 +32,7 @@ from .profiles import get_profile, set_timezone, update_profile
 from .reports import add_report, recent_reports
 from .spending import add_spending, spent_this_month
 from .users import (
+    count_active,
     delete_account,
     get_or_create_google_user,
     get_user,
@@ -48,6 +50,7 @@ __all__ = [
     "add_spending",
     "claim_answer",
     "connect",
+    "count_active",
     "delete_account",
     "delete_log",
     "delete_login",
@@ -71,8 +74,10 @@ __all__ = [
     "last_message_with_draft",
     "nth_latest_sent",
     "recent_messages",
+    "recent_active_counts",
     "recent_reports",
     "renew_claim",
+    "set_active_count",
     "set_ai_consent",
     "set_last_active",
     "set_timezone",

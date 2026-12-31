@@ -75,6 +75,7 @@ other's data. It fails when a new page isn't covered, so add new ones there.
             answering.py        One answer at a time for each person
             limits.py           Messages per person, and spending per month
             messages.py         Adding to someone's chat
+            activity.py         Who uses Apex, and how many people do
             google.py           Checks sign-ins with Google
             errors.py           Reasons a request can be refused
           repositories/       Reading from and writing to MongoDB, one file per collection
@@ -123,6 +124,11 @@ after changing the model or `prompt.md`:
 Read the answers people reported:
 
     bash scripts/reports.sh
+
+See how many people used Apex each day and week. Once the server is online, Kubernetes
+counts them every night (`deploy/active-counts.yaml`). Days are in UTC:
+
+    bash scripts/active-users.sh
 
 Set up the real database, once `backend/coach/.env` is filled in:
 

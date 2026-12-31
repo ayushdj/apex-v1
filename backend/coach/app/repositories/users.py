@@ -41,11 +41,35 @@ async def set_ai_consent(db: AsyncDatabase, user_id: str, allowed: bool) -> None
     await db.users.update_one({"_id": user_id}, change)
 
 
-async def set_last_active(db: AsyncDatabase, user_id: str, unless_since: datetime) -> None:
-    """Records that they are using the app now, unless that was recorded recently."""
+async def set_last_active(
+    db: AsyncDatabase, user_id: str, time: datetime, day: datetime, unless_since: datetime
+) -> None:
+    """Records that they used the app at a time, unless they did so recently.
+    `day` is when that day started. The last time before it is kept too."""
+    earlier = {"$lt": ["$lastActiveAt", day]}
     await db.users.update_one(
-        {"_id": user_id, "lastActiveAt": {"$not": {"$gt": unless_since}}},
-        {"$set": {"lastActiveAt": now()}},
+        {"_id": user_id, "lastActiveAt": {"$not": {"$gte": unless_since}}},
+        [
+            {
+                "$set": {
+                    "activeBefore": {"$cond": [earlier, "$lastActiveAt", "$activeBefore"]},
+                    "lastActiveAt": time,
+                }
+            }
+        ],
+    )
+
+
+async def count_active(db: AsyncDatabase, start: datetime, today: datetime) -> int:
+    """How many people used the app from `start` until today began. People who have
+    already been back today are counted by the last time before."""
+    return await db.users.count_documents(
+        {
+            "$or": [
+                {"lastActiveAt": {"$gte": start, "$lt": today}},
+                {"lastActiveAt": {"$gte": today}, "activeBefore": {"$gte": start}},
+            ]
+        }
     )
 
 

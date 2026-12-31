@@ -1,0 +1,45 @@
+# Counts the people who used Apex the day before and, on Mondays, the week before.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: apex-active-counts
+spec:
+  schedule: "5 0 * * *" # every day at 00:05
+  timeZone: Etc/UTC
+  startingDeadlineSeconds: 43200 # if the machine was off, it can still run that day
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 4 # tries again if the database can't be reached
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: count
+              image: apex-server
+              command: [python, -m, app.commands.count_active]
+              envFrom:
+                - configMapRef:
+                    name: apex-settings
+                - secretRef:
+                    name: apex-secrets
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
